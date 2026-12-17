@@ -15,10 +15,12 @@ O app não é uma cópia manual do site: `scripts/build-www.mjs` monta `www/` a 
 - Rotas limpas (`/calculadora`) são reescritas para arquivos (`/calculadora.html`).
 - CDNs (Google Fonts, Font Awesome, GSAP) são substituídos por assets vendorizados em `vendor/` — sem internet no aparelho.
 - O script de analytics da Vercel é removido.
-- Entram os scripts nativos: `src/reports/native-pdf.js` (PDF no aparelho) e `src/reports/native-shell.js` (botão voltar).
+- Entram os scripts nativos: `src/reports/native-pdf.js` (PDF no aparelho), `src/reports/native-haptics.js` (vibração por intensidade), `src/reports/native-downloads.js` (links de download) e `src/reports/native-shell.js` (botão voltar).
 - O build **falha** se qualquer `href`/`src` absoluto apontar para um arquivo que não existe no `www` (evita 404 silencioso offline).
 
 O PDF é gerado no próprio aparelho: os templates de `src/reports/pdfGenerator.js` montam o HTML do relatório, o `html2pdf` converte, o arquivo é salvo no cache do app e compartilhado pelo Android (`@capacitor/share`). O `src/reports/pdf-report.js` tem um hook que delega para `window.DimenVoltNativePdf` quando ele existe; no navegador nada muda.
+
+Links de arquivo (ex.: Documentos Técnicos em PDF) são interceptados pelo `native-downloads.js`: o WebView do Android não implementa download, então o arquivo embutido no `www` é salvo no cache e compartilhado pelo Android. Vibrações usam `@capacitor/haptics` com intensidade por contexto: leve em links/cards, médio em botões, forte em submit/PDF, seleção em selects e padrões de sucesso/erro em notificações.
 
 ## Requisitos
 

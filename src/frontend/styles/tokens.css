@@ -90,6 +90,9 @@ html {
   background: var(--bg);
   scroll-behavior: smooth;
   overflow-x: clip;
+  -webkit-tap-highlight-color: transparent;
+  accent-color: var(--ink);
+  caret-color: var(--ink);
 }
 
 body {
@@ -112,8 +115,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; }
 fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
 ::selection { background: var(--ink); color: var(--bg); }
+a, button, input, select, textarea, summary, [role="button"] { -webkit-tap-highlight-color: transparent; }
 :focus:not(:focus-visible) { outline: none; }
-:focus-visible { outline: 2px solid rgba(244, 244, 241, 0.7); outline-offset: 2px; }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 
 .brand-mark {
   display: inline-flex;

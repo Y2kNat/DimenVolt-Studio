@@ -46,6 +46,7 @@ copy(path.join(ROOT, "public/documents"), path.join(WWW, "documents"));
 copy(path.join(MOBILE, "web/native-pdf.js"), path.join(WWW, "src/reports/native-pdf.js"));
 copy(path.join(MOBILE, "web/native-shell.js"), path.join(WWW, "src/reports/native-shell.js"));
 copy(path.join(MOBILE, "web/native-haptics.js"), path.join(WWW, "src/reports/native-haptics.js"));
+copy(path.join(MOBILE, "web/native-downloads.js"), path.join(WWW, "src/reports/native-downloads.js"));
 
 // --- Vendorização -----------------------------------------------------------
 const vendorFiles = [
@@ -117,7 +118,8 @@ function transformPage(html) {
     '  <script src="/vendor/capacitor/plugins/haptics.js"></script>\n' +
     '  <script src="/vendor/capacitor/plugins/share.js"></script>\n' +
     '  <script src="/src/reports/native-shell.js"></script>\n' +
-    '  <script src="/src/reports/native-haptics.js"></script>\n';
+    '  <script src="/src/reports/native-haptics.js"></script>\n' +
+    '  <script src="/src/reports/native-downloads.js"></script>\n';
   html = html.replace(/\s*<\/body>/, `\n${bridge}</body>`);
 
   // PDF no aparelho entra logo depois do cliente de relatório existente

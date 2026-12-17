@@ -104,7 +104,7 @@
 
   async function download(endpoint, payload, filename) {
     var haptics = window.DimenVoltHaptics || null;
-    if (haptics) haptics.medium();
+    if (haptics) haptics.heavy();
 
     try {
       var Cap = getCapacitor();
