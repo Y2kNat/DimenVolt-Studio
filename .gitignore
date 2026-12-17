@@ -9,3 +9,14 @@ local_dev/test-results/
 
 # Pasta Android App (não versionada)
 Android App/
+
+# App Android (Capacitor) — artefatos gerados e segredos de assinatura
+mobile/www/
+mobile/android/.gradle/
+mobile/android/build/
+mobile/android/app/build/
+mobile/android/local.properties
+mobile/android/keystore.properties
+mobile/keystore/
+*.apk
+*.aab

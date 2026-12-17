@@ -1,0 +1,8 @@
+{
+  "appId": "br.com.dimenvolt.studio",
+  "appName": "DimenVolt Studio",
+  "webDir": "www",
+  "android": {
+    "allowMixedContent": false
+  }
+}

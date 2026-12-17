@@ -1,6 +1,9 @@
 # Desenvolvimento local — NÃO vai para produção (Vercel não executa nada daqui).
 local_dev/
 
+# App Android (Capacitor) — build separado, não faz parte do deploy web.
+mobile/
+
 # Ferramentas de assistente de desenvolvimento (não fazem parte do runtime).
 .agents/
 

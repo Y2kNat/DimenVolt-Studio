@@ -83,6 +83,10 @@
   }
 
   function downloadFromEndpoint(endpoint, payload, filename) {
+    // No app Android (Capacitor) o PDF é gerado no próprio aparelho.
+    if (window.DimenVoltNativePdf && typeof window.DimenVoltNativePdf.download === "function") {
+      return window.DimenVoltNativePdf.download(endpoint, payload, filename);
+    }
     return fetch(endpoint, {
       method: "POST",
       headers: { "Content-Type": "application/json" },

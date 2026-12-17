@@ -1,0 +1,27 @@
+{
+  "name": "dimenvolt-mobile",
+  "version": "1.0.0",
+  "description": "DimenVolt Studio — app Android (Capacitor, offline-first)",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build:www": "node scripts/build-www.mjs",
+    "sync": "node scripts/build-www.mjs && cap sync android",
+    "apk:debug": "npm run sync && cd android && ./gradlew assembleDebug",
+    "apk": "npm run sync && cd android && ./gradlew assembleRelease"
+  },
+  "dependencies": {
+    "@capacitor/android": "^9.2.0",
+    "@capacitor/app": "^9.0.2",
+    "@capacitor/core": "^9.2.0",
+    "@capacitor/filesystem": "^9.0.0",
+    "@capacitor/share": "^9.0.2"
+  },
+  "devDependencies": {
+    "@capacitor/assets": "^4.0.0",
+    "@capacitor/cli": "^9.2.0",
+    "@fortawesome/fontawesome-free": "^7.3.1",
+    "gsap": "^3.15.1",
+    "html2pdf.js": "^0.14.0"
+  }
+}

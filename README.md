@@ -29,6 +29,7 @@
 - [Dados técnicos](#dados-técnicos)
 - [Instalação e execução](#instalação-e-execução)
 - [Deploy](#deploy)
+- [App Android (APK)](#app-android-apk)
 - [Testes](#testes)
 - [Roadmap](#roadmap)
 - [Licença](#licença)
@@ -369,6 +370,19 @@ vercel --prod
 ```
 
 O `vercel.json` mapeia as rotas limpas (`/`, `/landing`, `/calculadora`, `/levantamento`, `/quadro`) para os arquivos em `src/frontend/pages/`, e os dados em `data/` são servidos como estáticos. Se alguma chamada de API falhar (rede, limite de execução etc.), o fallback client-side reconstrói o relatório no navegador e abre a impressão (salvar como PDF), preservando os mesmos templates e validações.
+
+---
+
+## App Android (APK)
+
+A pasta `mobile/` empacota o DimenVolt Studio como app Android offline-first usando Capacitor (`br.com.dimenvolt.studio`, minSdk 26). O build monta um WebView a partir do site estático da raiz, com CDNs vendorizados, PDF gerado no próprio aparelho (html2pdf + compartilhamento nativo) e roteamento por arquivos. Não faz parte do deploy da Vercel.
+
+```bash
+cd mobile && npm install
+npm run apk    # gera android/app/build/outputs/apk/release/DimenVolt-Studio.apk
+```
+
+Detalhes de build, assinatura e instalação em [`mobile/README.md`](./mobile/README.md).
 
 ---
 
