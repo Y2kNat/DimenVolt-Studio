@@ -103,36 +103,45 @@
   }
 
   async function download(endpoint, payload, filename) {
-    var Cap = getCapacitor();
-    var Plugins = (Cap && Cap.Plugins) || {};
-    var Filesystem = Plugins.Filesystem;
-    var Share = Plugins.Share;
-    var fsExports = window.capacitorFilesystemPluginCapacitor;
-    var Directory = fsExports && fsExports.Directory;
+    var haptics = window.DimenVoltHaptics || null;
+    if (haptics) haptics.medium();
 
-    if (!Filesystem || !Directory) throw new Error("Armazenamento do app indisponível.");
+    try {
+      var Cap = getCapacitor();
+      var Plugins = (Cap && Cap.Plugins) || {};
+      var Filesystem = Plugins.Filesystem;
+      var Share = Plugins.Share;
+      var fsExports = window.capacitorFilesystemPluginCapacitor;
+      var Directory = fsExports && fsExports.Directory;
 
-    var html = buildHtml(endpoint, payload);
-    var blob = await renderPdf(html);
-    var base64 = await blobToBase64(blob);
+      if (!Filesystem || !Directory) throw new Error("Armazenamento do app indisponível.");
 
-    var saved = await Filesystem.writeFile({
-      path: "relatorios/" + filename,
-      data: base64,
-      directory: Directory.Cache,
-      recursive: true,
-    });
+      var html = buildHtml(endpoint, payload);
+      var blob = await renderPdf(html);
+      var base64 = await blobToBase64(blob);
 
-    if (Share) {
-      var canShare = await Share.canShare().catch(function () {
-        return { value: false };
+      var saved = await Filesystem.writeFile({
+        path: "relatorios/" + filename,
+        data: base64,
+        directory: Directory.Cache,
+        recursive: true,
       });
-      if (canShare && canShare.value) {
-        await Share.share({ title: filename, url: saved.uri });
-        return;
+      if (haptics) haptics.success();
+
+      if (Share) {
+        var canShare = await Share.canShare().catch(function () {
+          return { value: false };
+        });
+        if (canShare && canShare.value) {
+          await Share.share({ title: filename, url: saved.uri });
+          return;
+        }
       }
+      alert("PDF salvo em: " + saved.uri);
+    } catch (err) {
+      if (haptics) haptics.error();
+      throw err;
     }
-    alert("PDF salvo em: " + saved.uri);
   }
 
   if (isNative()) {

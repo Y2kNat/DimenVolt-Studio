@@ -45,6 +45,7 @@ copy(path.join(ROOT, "public/documents"), path.join(WWW, "documents"));
 // --- Scripts nativos (só existem no app) ------------------------------------
 copy(path.join(MOBILE, "web/native-pdf.js"), path.join(WWW, "src/reports/native-pdf.js"));
 copy(path.join(MOBILE, "web/native-shell.js"), path.join(WWW, "src/reports/native-shell.js"));
+copy(path.join(MOBILE, "web/native-haptics.js"), path.join(WWW, "src/reports/native-haptics.js"));
 
 // --- Vendorização -----------------------------------------------------------
 const vendorFiles = [
@@ -56,6 +57,7 @@ const vendorFiles = [
   ["@capacitor/synapse/dist/synapse.js", "vendor/capacitor/synapse.js"],
   ["@capacitor/app/dist/plugin.js", "vendor/capacitor/plugins/app.js"],
   ["@capacitor/filesystem/dist/plugin.js", "vendor/capacitor/plugins/filesystem.js"],
+  ["@capacitor/haptics/dist/plugin.js", "vendor/capacitor/plugins/haptics.js"],
   ["@capacitor/share/dist/plugin.js", "vendor/capacitor/plugins/share.js"],
 ];
 for (const [from, to] of vendorFiles) {
@@ -112,8 +114,10 @@ function transformPage(html) {
     '  <script src="/vendor/capacitor/synapse-shim.js"></script>\n' +
     '  <script src="/vendor/capacitor/plugins/app.js"></script>\n' +
     '  <script src="/vendor/capacitor/plugins/filesystem.js"></script>\n' +
+    '  <script src="/vendor/capacitor/plugins/haptics.js"></script>\n' +
     '  <script src="/vendor/capacitor/plugins/share.js"></script>\n' +
-    '  <script src="/src/reports/native-shell.js"></script>\n';
+    '  <script src="/src/reports/native-shell.js"></script>\n' +
+    '  <script src="/src/reports/native-haptics.js"></script>\n';
   html = html.replace(/\s*<\/body>/, `\n${bridge}</body>`);
 
   // PDF no aparelho entra logo depois do cliente de relatório existente
