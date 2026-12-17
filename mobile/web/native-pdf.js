@@ -3,8 +3,8 @@
 // O pdf-report.js do site delega para window.DimenVoltNativePdf quando presente
 // (ver o hook em src/reports/pdf-report.js). Aqui o relatório é montado com os
 // mesmos templates de window.DimenVoltPdf, convertido em PDF pelo html2pdf
-// dentro de um iframe isolado, salvo no cache do app e compartilhado pelo
-// Android (o usuário pode salvar em Downloads, abrir num leitor etc.).
+// dentro de um iframe isolado e salvo em Downloads/DimenVolt pelo plugin
+// nativo Downloader (fallback: cache do app + compartilhamento).
 (function () {
   "use strict";
 
@@ -103,22 +103,35 @@
   }
 
   async function download(endpoint, payload, filename) {
+    if (!isNative()) throw new Error("Geração de PDF indisponível fora do app.");
+
     var haptics = window.DimenVoltHaptics || null;
     if (haptics) haptics.heavy();
 
     try {
       var Cap = getCapacitor();
       var Plugins = (Cap && Cap.Plugins) || {};
+      var html = buildHtml(endpoint, payload);
+      var blob = await renderPdf(html);
+      var base64 = await blobToBase64(blob);
+
+      // Plugin nativo: salva direto em Downloads/DimenVolt.
+      if (Plugins.Downloader) {
+        var savedFile = await Plugins.Downloader.save({
+          filename: filename,
+          data: base64,
+          mimeType: "application/pdf",
+        });
+        if (haptics) haptics.success();
+        return savedFile;
+      }
+
+      // Fallback: cache do app + compartilhamento.
       var Filesystem = Plugins.Filesystem;
       var Share = Plugins.Share;
       var fsExports = window.capacitorFilesystemPluginCapacitor;
       var Directory = fsExports && fsExports.Directory;
-
       if (!Filesystem || !Directory) throw new Error("Armazenamento do app indisponível.");
-
-      var html = buildHtml(endpoint, payload);
-      var blob = await renderPdf(html);
-      var base64 = await blobToBase64(blob);
 
       var saved = await Filesystem.writeFile({
         path: "relatorios/" + filename,
@@ -144,7 +157,7 @@
     }
   }
 
-  if (isNative()) {
-    window.DimenVoltNativePdf = { download: download };
-  }
+  // Definido sempre: a checagem de plataforma acontece no clique, já que este
+  // script roda antes da ponte do Capacitor ser carregada na página.
+  window.DimenVoltNativePdf = { download: download };
 })();

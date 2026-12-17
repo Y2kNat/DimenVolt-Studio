@@ -20,7 +20,7 @@ O app não é uma cópia manual do site: `scripts/build-www.mjs` monta `www/` a 
 
 O PDF é gerado no próprio aparelho: os templates de `src/reports/pdfGenerator.js` montam o HTML do relatório, o `html2pdf` converte, o arquivo é salvo no cache do app e compartilhado pelo Android (`@capacitor/share`). O `src/reports/pdf-report.js` tem um hook que delega para `window.DimenVoltNativePdf` quando ele existe; no navegador nada muda.
 
-Links de arquivo (ex.: Documentos Técnicos em PDF) são interceptados pelo `native-downloads.js`: o WebView do Android não implementa download, então o arquivo embutido no `www` é salvo no cache e compartilhado pelo Android. Vibrações usam `@capacitor/haptics` com intensidade por contexto: leve em links/cards, médio em botões, forte em submit/PDF, seleção em selects e padrões de sucesso/erro em notificações.
+Links de arquivo (ex.: Documentos Técnicos em PDF) são interceptados pelo `native-downloads.js`: o WebView do Android não implementa download, então o arquivo embutido no `www` é salvo em `Downloads/DimenVolt` pelo plugin nativo `Downloader` (`DownloaderPlugin.java`, via MediaStore) com confirmação por Toast. O mesmo vale para os relatórios gerados pelo `native-pdf.js`. Vibrações usam `@capacitor/haptics` com intensidade por contexto: leve em links/cards, médio em botões, forte em submit/PDF, seleção em selects e padrões de sucesso/erro em notificações.
 
 ## Requisitos
 

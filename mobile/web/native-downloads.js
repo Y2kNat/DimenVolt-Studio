@@ -30,8 +30,23 @@
     if (!Cap || typeof Cap.isNativePlatform !== "function" || !Cap.isNativePlatform()) return null;
     var Plugins = Cap.Plugins || {};
     var fsExports = window.capacitorFilesystemPluginCapacitor;
-    if (!Plugins.Filesystem || !fsExports || !fsExports.Directory) return null;
-    return { Filesystem: Plugins.Filesystem, Share: Plugins.Share, Directory: fsExports.Directory };
+    return {
+      Plugins: Plugins,
+      Filesystem: Plugins.Filesystem,
+      Share: Plugins.Share,
+      Directory: fsExports && fsExports.Directory,
+    };
+  }
+
+  function mimeFor(filename) {
+    var ext = String(filename).split(".").pop().toLowerCase();
+    if (ext === "pdf") return "application/pdf";
+    if (ext === "zip") return "application/zip";
+    if (ext === "csv") return "text/csv";
+    if (ext === "txt") return "text/plain";
+    if (ext === "doc" || ext === "docx") return "application/msword";
+    if (ext === "xls" || ext === "xlsx") return "application/vnd.ms-excel";
+    return "application/octet-stream";
   }
 
   async function saveAndShare(ctx, url, filename) {
@@ -42,6 +57,20 @@
       if (!response.ok) throw new Error("HTTP " + response.status);
       var blob = await response.blob();
       var base64 = await blobToBase64(blob);
+
+      // Plugin nativo: salva direto em Downloads/DimenVolt.
+      if (ctx.Plugins.Downloader) {
+        await ctx.Plugins.Downloader.save({
+          filename: filename,
+          data: base64,
+          mimeType: mimeFor(filename),
+        });
+        if (haptics) haptics.success();
+        return;
+      }
+
+      // Fallback: cache do app + compartilhamento.
+      if (!ctx.Filesystem || !ctx.Directory) throw new Error("Armazenamento do app indisponível.");
       var saved = await ctx.Filesystem.writeFile({
         path: "downloads/" + filename,
         data: base64,
