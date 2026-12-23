@@ -263,20 +263,28 @@ O navegador é iniciado de forma adaptativa em `pdfGenerator.js`: na Vercel (run
 ├── public/                           # Assets estáticos servidos na raiz
 │   ├── favicon.svg
 │   ├── favicon.ico
+│   ├── llms.txt                      # Resumo do site para agentes/LLMs (servido em /llms.txt)
 │   └── documents/
 │       └── DimenVolt-Documentos-Tecnicos.pdf   # Gerado por npm run docs:pdf
 ├── src/
 │   ├── frontend/
 │   │   ├── pages/                    # index (landing), calculadora, levantamento, quadro
+│   │   ├── fonts/                    # Space Grotesk e JetBrains Mono (woff2, self-hosted)
 │   │   ├── scripts/
 │   │   │   ├── script.js             # UI da calculadora (usa o motor)
 │   │   │   ├── motor_calculo.js      # Motor NBR 5410 (Ib, Iz, seção, queda de tensão)
 │   │   │   ├── levantamento.js       # Fluxo do levantamento
 │   │   │   ├── quadro.js             # Fluxo do quadro de distribuição
 │   │   │   ├── materials-service.js  # Serviço de materiais (estimativa)
+│   │   │   ├── icons.js              # Sprite SVG único (lucide, 16px, stroke 1.5)
+│   │   │   ├── theme.js              # Tema claro/escuro, menu mobile e reveal on scroll
+│   │   │   ├── haptics.js            # Feedback tátil por ação (Vibration API / Capacitor Haptics)
+│   │   │   ├── select.js             # Seletor próprio (gaveta de opções) sobre o <select> nativo
+│   │   │   ├── draft.js              # Rascunho em localStorage (autosave + aviso de restauração)
 │   │   │   └── landing.js            # Interações da landing page
 │   │   └── styles/
 │   │       ├── tokens.css            # Design system (cores, tipografia, motion)
+│   │       ├── app-theme.css         # Sistema das 3 páginas do app (tokens Linear, dark/light)
 │   │       ├── landing.css           # Estilos da landing
 │   │       ├── style.css             # Estilos da calculadora
 │   │       ├── levantamento.css      # Estilos do levantamento
@@ -415,7 +423,7 @@ Os helpers comuns (motor in-process, inspeção de PDF/PNG, contexto por teste) 
 
 ## Roadmap
 
-- Salvar e reabrir projetos (localStorage ou conta na nuvem).
+- Salvar e reabrir projetos na nuvem (o Levantamento e o Quadro já salvam rascunhos locais em `localStorage`).
 - Cálculo de demanda e dimensionamento de alimentadores conforme fatores de demanda da NBR 5410.
 - Exportação de plantas e esquemas em formatos CAD.
 - Suporte a iluminação conforme NBR ISO/CIE e correção de fator de potência.

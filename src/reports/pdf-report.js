@@ -1,4 +1,9 @@
 (function () {
+  function haptic(name) {
+    var h = window.DimenVoltHaptics;
+    if (h && typeof h[name] === "function") h[name]();
+  }
+
   function text(id) {
     var el = document.getElementById(id);
     return el ? String(el.textContent || "").trim() : "";
@@ -15,6 +20,63 @@
     return parseFloat(cleaned);
   }
 
+  // Texto já formatado em pt-BR (ex.: "1.363,64 A", "4,41 V", "2,00 %") → número
+  function parseDisplayNumber(raw) {
+    if (raw == null || raw === "") return NaN;
+    var s = String(raw).replace(/[^\d.,-]/g, "");
+    if (s.indexOf(",") !== -1) s = s.replace(/\./g, "").replace(",", ".");
+    return parseFloat(s);
+  }
+
+  // Prefere o valor numérico bruto (data-value) exposto pela tela ao texto formatado
+  function resultNumber(id) {
+    var el = document.getElementById(id);
+    if (el && el.dataset && el.dataset.value !== undefined && el.dataset.value !== "") {
+      var v = parseFloat(el.dataset.value);
+      if (isFinite(v)) return v;
+    }
+    return parseDisplayNumber(text(id));
+  }
+
+  var PDF_FIELD_LABELS = {
+    voltage: "Tensão (V)",
+    power: "Potência (W)",
+    length: "Comprimento do cabo (m)",
+    connectionType: "Tipo de ligação",
+    circuitType: "Tipo de circuito",
+    installMethod: "Método de instalação",
+    material: "Material do condutor",
+    ambientCondition: "Condição ambiente",
+    groupedCircuits: "Circuitos agrupados",
+    loadedConductors: "Condutores carregados",
+    maxDrop: "Queda de tensão máxima (%)",
+    powerFactor: "Fator de potência",
+    safetyMargin: "Margem de segurança",
+    currentIb: "Corrente de projeto (Ib)",
+    ampacityIz: "Capacidade do cabo (Iz)",
+    breakerA: "Disjuntor (A)",
+    dropV: "Queda de tensão (V)",
+    dropPct: "Queda de tensão (%)",
+    cable: "Cabo recomendado",
+    factors: "Fatores de correção",
+    status: "Status de segurança",
+    sectionMm2: "Seção do condutor (mm²)",
+    reason: "Justificativa técnica",
+    neutral: "Condutor neutro",
+    pe: "Condutor PE",
+    thermalMargin: "Margem térmica",
+    alternative: "Recomendação",
+  };
+
+  function prettyError(message) {
+    var msg = String(message || "");
+    var m = msg.match(/^(Campo [^:]+):\s*(.+)$/);
+    if (!m) return msg;
+    var field = m[2].split(".")[0].split("[")[0].trim();
+    var label = PDF_FIELD_LABELS[field];
+    return label ? m[1] + ": " + label : msg;
+  }
+
   function extractSectionMm2(cableText) {
     var match = String(cableText).match(/(\d+(?:[.,]\d+)?)\s*mm/i);
     if (!match) return NaN;
@@ -23,11 +85,6 @@
 
   function collectPayload() {
     var cable = text("res-cable");
-    var breakerText = text("res-breaker");
-    var currentText = text("res-current");
-    var ampacityText = text("res-ampacity");
-    var dropVText = text("res-drop-v");
-    var dropPctText = text("res-drop-pct");
     var factors = text("res-factors");
     var status = text("res-status");
     var reason = text("report-reason-text");
@@ -48,17 +105,18 @@
         installMethod: value("installMethod"),
         material: value("material"),
         ambientCondition: value("ambientCondition"),
-        groupedCircuits: parseNumber(value("groupedCircuits")),
+        groupedCircuits: Math.round(parseNumber(value("groupedCircuits"))),
         loadedConductors: parseNumber(value("loadedConductors")),
         maxDrop: parseNumber(value("maxDrop")),
         powerFactor: parseNumber(value("powerFactorSelect")),
+        safetyMargin: value("safetyMargin") || "recommended",
       },
       results: {
-        currentIb: parseNumber(currentText),
-        ampacityIz: parseNumber(ampacityText),
-        breakerA: parseNumber(breakerText),
-        dropV: parseNumber(dropVText),
-        dropPct: parseNumber(dropPctText),
+        currentIb: resultNumber("res-current"),
+        ampacityIz: resultNumber("res-ampacity"),
+        breakerA: resultNumber("res-breaker"),
+        dropV: resultNumber("res-drop-v"),
+        dropPct: resultNumber("res-drop-pct"),
         cable: cable,
         factors: factors,
         status: status,
@@ -72,13 +130,17 @@
     };
   }
 
+  var pdfOkTimer = null;
+
   function setButtonState(btn, loading) {
     if (!btn) return;
     btn.disabled = !!loading;
     btn.classList.toggle("is-loading", !!loading);
+    btn.setAttribute("aria-busy", loading ? "true" : "false");
+    if (loading) btn.classList.remove("is-ok");
     var label = btn.querySelector(".pdf-btn-label");
     if (label) {
-      label.textContent = loading ? "Gerando PDF..." : "Gerar Relatório PDF";
+      label.textContent = loading ? "Gerando PDF..." : "Gerar relatório PDF";
     }
   }
 
@@ -153,7 +215,7 @@
         try {
           win.focus();
           win.print();
-          resolve();
+          resolve({ fallback: true });
         } catch (err) {
           reject(err);
         } finally {
@@ -169,11 +231,30 @@
     download: downloadFromEndpoint,
   };
 
+  function showToast(message) {
+    var el = document.querySelector(".dv-toast");
+    if (!el) {
+      el = document.createElement("div");
+      el.className = "dv-toast";
+      el.setAttribute("role", "status");
+      el.setAttribute("aria-live", "polite");
+      document.body.appendChild(el);
+      void el.offsetWidth;
+    }
+    el.textContent = message;
+    el.classList.add("is-error", "is-show");
+    window.clearTimeout(showToast._timer);
+    showToast._timer = window.setTimeout(function () {
+      el.classList.remove("is-show");
+    }, 3200);
+  }
+
   async function downloadPdf() {
     var btn = document.getElementById("btn-generate-pdf");
     var resultContainer = document.getElementById("result-container");
     if (!resultContainer || resultContainer.style.display === "none") {
-      alert("Calcule o dimensionamento antes de gerar o relatório.");
+      haptic("warning");
+      showToast("Calcule o dimensionamento antes de gerar o relatório.");
       return;
     }
 
@@ -184,21 +265,43 @@
       !payload.results.cable ||
       payload.results.cable === "--"
     ) {
-      alert("Resultados incompletos. Calcule novamente antes de gerar o PDF.");
+      haptic("warning");
+      showToast("Resultados incompletos. Calcule novamente antes de gerar o PDF.");
       return;
     }
 
+    haptic("heavy");
+    window.clearTimeout(pdfOkTimer);
     setButtonState(btn, true);
 
+    var succeeded = false;
     try {
-      var filename =
-        "DimenVolt-Relatorio-" + new Date().toISOString().slice(0, 10) + ".pdf";
-      await downloadFromEndpoint("/api/report/pdf", payload, filename);
-    } catch (err) {
-      console.error(err);
-      alert(err.message || "Falha ao gerar o PDF.");
-    } finally {
+      var now = new Date();
+      var stamp =
+        now.getFullYear() +
+        "-" +
+        String(now.getMonth() + 1).padStart(2, "0") +
+        "-" +
+        String(now.getDate()).padStart(2, "0");
+      var filename = "DimenVolt-Relatorio-" + stamp + ".pdf";
+      var result = await downloadFromEndpoint("/api/report/pdf", payload, filename);
+      succeeded = true;
+      haptic("success");
       setButtonState(btn, false);
+      if (btn) btn.classList.add("is-ok");
+      var label = btn ? btn.querySelector(".pdf-btn-label") : null;
+      if (label) label.textContent = result && result.fallback ? "Janela de impressão aberta" : "Relatório gerado";
+      pdfOkTimer = window.setTimeout(function () {
+        if (!btn) return;
+        btn.classList.remove("is-ok");
+        setButtonState(btn, false);
+      }, 1200);
+    } catch (err) {
+      haptic("error");
+      console.error(err);
+      showToast(prettyError(err && err.message) || "Falha ao gerar o PDF.");
+    } finally {
+      if (!succeeded) setButtonState(btn, false);
     }
   }
 

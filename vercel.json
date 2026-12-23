@@ -88,6 +88,10 @@
       "dest": "/public/robots.txt"
     },
     {
+      "src": "^/llms\\.txt$",
+      "dest": "/public/llms.txt"
+    },
+    {
       "src": "/(.*)",
       "dest": "/$1"
     }

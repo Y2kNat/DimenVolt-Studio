@@ -13,6 +13,11 @@
 (function () {
   "use strict";
 
+  // As páginas do app carregam src/frontend/scripts/haptics.js, que registra o
+  // próprio feedback tátil (e o roteia para este mesmo plugin no APK). Nesses
+  // casos não duplicamos os listeners automáticos nem sobrescrevemos a API.
+  var managed = document.documentElement.classList.contains("dv-haptics-managed");
+
   function hapticsPlugin() {
     var Cap = window.capacitorExports && window.capacitorExports.Capacitor;
     if (!Cap || typeof Cap.isNativePlatform !== "function" || !Cap.isNativePlatform()) return null;
@@ -42,14 +47,19 @@
   }
 
   // Exposto para outros scripts nativos (ex.: native-pdf.js).
-  window.DimenVoltHaptics = {
-    tap: function () { impact(styles().impact && styles().impact.Light); },
-    medium: function () { impact(styles().impact && styles().impact.Medium); },
-    heavy: function () { impact(styles().impact && styles().impact.Heavy); },
-    selection: selection,
-    success: function () { notification(styles().notification && styles().notification.Success); },
-    error: function () { notification(styles().notification && styles().notification.Error); },
-  };
+  if (!window.DimenVoltHaptics) {
+    window.DimenVoltHaptics = {
+      tap: function () { impact(styles().impact && styles().impact.Light); },
+      light: function () { impact(styles().impact && styles().impact.Light); },
+      medium: function () { impact(styles().impact && styles().impact.Medium); },
+      heavy: function () { impact(styles().impact && styles().impact.Heavy); },
+      selection: selection,
+      step: function () { impact(styles().impact && styles().impact.Light); },
+      success: function () { notification(styles().notification && styles().notification.Success); },
+      warning: function () { notification(styles().notification && styles().notification.Warning); },
+      error: function () { notification(styles().notification && styles().notification.Error); },
+    };
+  }
 
   function intensityFor(el) {
     if (el.matches('button[type="submit"], input[type="submit"], .btn-calculate, .btn-pdf, .dv-btn-primary')) {
@@ -61,43 +71,45 @@
     return "Light";
   }
 
-  document.addEventListener(
-    "pointerdown",
-    function (e) {
-      var el =
-        e.target && e.target.closest
-          ? e.target.closest('button, a, [role="button"], summary, .feature-card, .module-card, .dv-row')
-          : null;
-      if (!el) return;
-      var style = styles().impact;
-      if (style) impact(style[intensityFor(el)]);
-    },
-    { capture: true, passive: true }
-  );
+  if (!managed) {
+    document.addEventListener(
+      "pointerdown",
+      function (e) {
+        var el =
+          e.target && e.target.closest
+            ? e.target.closest('button, a, [role="button"], summary, .feature-card, .module-card, .dv-row')
+            : null;
+        if (!el) return;
+        var style = styles().impact;
+        if (style) impact(style[intensityFor(el)]);
+      },
+      { capture: true, passive: true }
+    );
 
-  document.addEventListener(
-    "change",
-    function (e) {
-      var el = e.target;
-      if (!el) return;
-      if (el.tagName === "SELECT" || el.type === "checkbox" || el.type === "radio") selection();
-    },
-    true
-  );
+    document.addEventListener(
+      "change",
+      function (e) {
+        var el = e.target;
+        if (!el) return;
+        if (el.tagName === "SELECT" || el.type === "checkbox" || el.type === "radio") selection();
+      },
+      true
+    );
 
-  document.addEventListener(
-    "submit",
-    function () {
-      var style = styles().impact;
-      if (style) impact(style.Heavy);
-    },
-    true
-  );
+    document.addEventListener(
+      "submit",
+      function () {
+        var style = styles().impact;
+        if (style) impact(style.Heavy);
+      },
+      true
+    );
+  }
 
   function init() {
     // Quando um resultado passa a ser exibido, vibra como sucesso.
     var result = document.getElementById("result-container");
-    if (result && window.MutationObserver) {
+    if (!managed && result && window.MutationObserver) {
       new MutationObserver(function () {
         if (result.style.display !== "none") {
           var type = styles().notification;

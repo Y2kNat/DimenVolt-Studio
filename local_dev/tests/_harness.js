@@ -312,6 +312,12 @@ function createTestContext(shared, record) {
 async function openPage(h, rel) {
   const page = await h.browser.newPage();
   await page.setViewport({ width: 1366, height: 900, deviceScaleFactor: 1 });
+  // cada teste começa sem rascunho/tema salvos no localStorage
+  await page.evaluateOnNewDocument(() => {
+    try {
+      localStorage.clear();
+    } catch (e) {}
+  });
   await page.goto(h.serverBase + "/" + rel, { waitUntil: "networkidle0", timeout: 60000 });
   return page;
 }

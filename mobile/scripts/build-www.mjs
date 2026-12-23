@@ -35,11 +35,13 @@ fs.mkdirSync(WWW, { recursive: true });
 // --- Estrutura espelhada do site -------------------------------------------
 copy(path.join(ROOT, "src/frontend/styles"), path.join(WWW, "src/frontend/styles"));
 copy(path.join(ROOT, "src/frontend/scripts"), path.join(WWW, "src/frontend/scripts"));
+copy(path.join(ROOT, "src/frontend/fonts"), path.join(WWW, "src/frontend/fonts"));
 copy(path.join(ROOT, "src/reports/pdfGenerator.js"), path.join(WWW, "src/reports/pdfGenerator.js"));
 copy(path.join(ROOT, "src/reports/pdf-report.js"), path.join(WWW, "src/reports/pdf-report.js"));
 copy(path.join(ROOT, "data"), path.join(WWW, "data"));
 copy(path.join(ROOT, "public/favicon.svg"), path.join(WWW, "favicon.svg"));
 copy(path.join(ROOT, "public/favicon.ico"), path.join(WWW, "favicon.ico"));
+copy(path.join(ROOT, "public/llms.txt"), path.join(WWW, "llms.txt"));
 copy(path.join(ROOT, "public/documents"), path.join(WWW, "documents"));
 
 // --- Scripts nativos (só existem no app) ------------------------------------

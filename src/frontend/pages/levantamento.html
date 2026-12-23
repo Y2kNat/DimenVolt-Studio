@@ -1,173 +1,244 @@
 <!DOCTYPE html>
-<html lang="pt-BR">
+<html lang="pt-BR" data-theme="dark">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="description" content="DimenVolt Studio — levantamento elétrico residencial antes do dimensionamento." />
-  <meta name="theme-color" content="#050505" />
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="DimenVolt Studio — levantamento elétrico residencial antes do dimensionamento.">
+  <meta name="theme-color" content="#08090a">
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <link rel="alternate icon" href="/favicon.ico">
+  <link rel="describedby" href="/llms.txt" type="text/plain" title="llms.txt">
   <title>DimenVolt Studio · Levantamento Elétrico</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Manrope:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/src/frontend/styles/tokens.css" />
-  <link rel="stylesheet" href="/src/frontend/styles/levantamento.css" />
-  <link rel="preload" as="style" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css" onload="this.rel='stylesheet'">
-  <noscript><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css"></noscript>
-</head>
-<body>
-  <div id="boot-black" aria-hidden="true"></div>
   <script>
-
-    setTimeout(function () {
-      var b = document.getElementById('boot-black');
-      if (b) { b.style.display = 'none'; }
-    }, 1200);
+    (function () {
+      var root = document.documentElement;
+      root.classList.add("dv-js");
+      var theme = "dark";
+      try {
+        var saved = localStorage.getItem("dimenvolt-theme");
+        if (saved === "light" || saved === "dark") theme = saved;
+        else if (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches) theme = "light";
+      } catch (e) {}
+      root.setAttribute("data-theme", theme);
+      var meta = document.querySelector('meta[name="theme-color"]');
+      if (meta) meta.setAttribute("content", theme === "light" ? "#ffffff" : "#08090a");
+    })();
   </script>
-  <div class="grid-field" aria-hidden="true"></div>
-  <div class="ambient" aria-hidden="true"></div>
+  <link rel="stylesheet" href="/src/frontend/styles/app-theme.css">
+  <link rel="stylesheet" href="/src/frontend/styles/levantamento.css">
+</head>
+<body class="lv-page">
+  <script src="/src/frontend/scripts/icons.js"></script>
+  <script src="/src/frontend/scripts/haptics.js"></script>
+  <script src="/src/frontend/scripts/draft.js"></script>
 
-  <header class="lv-topbar shell">
-    <a class="brand" href="/" aria-label="DimenVolt Studio, início">
-      <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
-      <span class="brand-copy">
-        <strong>DimenVolt</strong>
-        <em>Studio</em>
-      </span>
-    </a>
-    <div class="lv-topbar-meta">
-      <span class="chip">Sessão temporária</span>
-      <a class="lv-link" href="/calculadora">Calculadora ↗</a>
+  <header class="dv-topbar">
+    <div class="dv-topbar-inner">
+      <a class="dv-brand" href="/" aria-label="DimenVolt Studio, início">
+        <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+        <span class="dv-brand-name">DimenVolt <span>Studio</span></span>
+      </a>
+      <nav class="dv-nav" id="nav-links" aria-label="Navegação principal">
+        <a class="dv-nav-link" href="/calculadora">Calculadora</a>
+        <a class="dv-nav-link is-active" href="/levantamento" aria-current="page">Levantamento</a>
+        <a class="dv-nav-link" href="/quadro">Quadro</a>
+      </nav>
+      <div class="dv-topbar-actions">
+        <button type="button" class="dv-icon-btn dv-theme-toggle" data-theme-toggle aria-label="Ativar tema claro" title="Ativar tema claro">
+          <span class="dv-ic dv-ic-sun" data-ic="sun"></span>
+          <span class="dv-ic dv-ic-moon" data-ic="moon"></span>
+        </button>
+        <a class="dv-icon-btn" href="/" aria-label="Ir para o início" title="Início">
+          <span class="dv-ic" data-ic="home"></span>
+        </a>
+        <button type="button" class="dv-icon-btn dv-menu-toggle" id="menu-toggle" aria-label="Abrir menu" aria-expanded="false" aria-controls="nav-links">
+          <span class="dv-ic" data-ic="menu"></span>
+        </button>
+      </div>
     </div>
   </header>
 
   <div class="lv-progress" id="lvProgress" hidden>
-    <div class="lv-progress-track" aria-hidden="true">
-      <div class="lv-progress-fill" id="lvProgressFill"></div>
-      <span class="lv-progress-node" data-node="1"></span>
-      <span class="lv-progress-node" data-node="2"></span>
-      <span class="lv-progress-node" data-node="3"></span>
-      <span class="lv-progress-node" data-node="4"></span>
-      <span class="lv-progress-node" data-node="5"></span>
+    <div class="lv-progress-inner">
+      <p class="lv-progress-label" id="lvProgressLabel">Etapa 1 · Dados do cliente</p>
+      <div class="lv-progress-track" aria-hidden="true">
+        <div class="lv-progress-fill" id="lvProgressFill"></div>
+        <span class="lv-progress-node" data-node="1"></span>
+        <span class="lv-progress-node" data-node="2"></span>
+        <span class="lv-progress-node" data-node="3"></span>
+        <span class="lv-progress-node" data-node="4"></span>
+        <span class="lv-progress-node" data-node="5"></span>
+      </div>
     </div>
-    <p class="lv-progress-label" id="lvProgressLabel">Etapa 1 · Dados da obra</p>
   </div>
 
   <main class="lv-shell">
     <div class="lv-stage" id="lvStage">
 
-
       <section class="lv-panel is-active" data-step="0" id="step-start">
-        <div class="lv-hero-card">
-          <p class="eyebrow">Módulo Studio</p>
-          <h1 class="lv-hero-title">Levantamento Elétrico</h1>
-          <p class="lv-lede">Organize os pontos elétricos da instalação antes do dimensionamento.</p>
-          <ul class="lv-hero-points">
-            <li>Ambientes e cargas em fluxo guiado</li>
-            <li>Dimensionamento por circuito (iluminação, TUG e TUE)</li>
-            <li>Relatório técnico em PDF</li>
-          </ul>
-          <p class="lv-session-note">Os dados existem só nesta sessão. Atualizar ou fechar a página apaga o levantamento.</p>
-          <button type="button" class="lv-btn lv-btn-primary" id="btnStart">
-            Iniciar levantamento <b>→</b>
-          </button>
+        <div class="lv-start">
+          <div class="lv-start-copy">
+            <h1 class="lv-hero-title">Levantamento Elétrico</h1>
+            <p class="lv-lede">Organize os pontos elétricos da instalação antes do dimensionamento.</p>
+            <ul class="lv-hero-points">
+              <li><span class="dv-ic" data-ic="layout-grid"></span> Ambientes e cargas em fluxo guiado</li>
+              <li><span class="dv-ic" data-ic="activity"></span> Dimensionamento por circuito (iluminação, TUG e TUE)</li>
+              <li><span class="dv-ic" data-ic="file-text"></span> Relatório técnico em PDF</li>
+            </ul>
+            <p class="lv-session-note">
+              <span class="dv-ic" data-ic="info"></span>
+              <span>O levantamento é salvo automaticamente neste dispositivo. Recarregar ou fechar a página não apaga os dados.</span>
+            </p>
+            <button type="button" class="dv-btn dv-btn-primary dv-btn-lg lv-start-btn" id="btnStart">
+              <span>Iniciar levantamento</span>
+              <span class="dv-ic" data-ic="arrow-right"></span>
+            </button>
+            <div class="dv-draft-notice" id="draftNotice" hidden>
+              <span class="dv-ic dv-ic-18" data-ic="refresh"></span>
+              <div class="dv-draft-copy">
+                <strong>Rascunho salvo neste dispositivo</strong>
+                <span id="draftNoticeMeta"></span>
+              </div>
+              <div class="dv-draft-actions">
+                <button type="button" class="dv-btn dv-btn-primary dv-btn-sm" id="btnResumeDraft">
+                  <span>Continuar rascunho</span>
+                  <span class="dv-ic" data-ic="arrow-right"></span>
+                </button>
+                <button type="button" class="dv-btn dv-btn-ghost dv-btn-sm" data-clear-draft>Limpar dados salvos</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="lv-start-visual" aria-hidden="true">
+            <svg class="lv-plan" viewBox="0 0 320 250" role="presentation">
+              <rect class="lv-plan-frame" x="10" y="10" width="300" height="230" rx="10" />
+              <path class="lv-plan-wall" d="M165 10V240" />
+              <path class="lv-plan-wall" d="M10 130H165" />
+              <path class="lv-plan-wall" d="M165 78H310" />
+              <text class="lv-plan-label" x="24" y="32">Quarto</text>
+              <text class="lv-plan-label" x="179" y="32">Banho</text>
+              <text class="lv-plan-label" x="179" y="100">Sala</text>
+              <text class="lv-plan-label" x="24" y="152">Cozinha</text>
+              <path class="lv-plan-wire" d="M90 80L130 105L90 195L220 150L255 55" />
+              <circle class="lv-plan-dot" style="--d: 80ms" cx="90" cy="80" r="3.5" />
+              <circle class="lv-plan-dot is-accent" style="--d: 160ms" cx="130" cy="105" r="3.5" />
+              <circle class="lv-plan-dot" style="--d: 240ms" cx="90" cy="195" r="3.5" />
+              <circle class="lv-plan-dot" style="--d: 320ms" cx="220" cy="150" r="3.5" />
+              <circle class="lv-plan-dot is-accent" style="--d: 400ms" cx="255" cy="55" r="3.5" />
+              <rect class="lv-plan-box" x="14" y="212" width="34" height="18" rx="4" />
+              <text class="lv-plan-code" x="20" y="225">QDC</text>
+            </svg>
+          </div>
         </div>
       </section>
 
-
       <section class="lv-panel" data-step="1" id="step-obra" hidden>
         <header class="lv-panel-head">
-          <p class="eyebrow">Etapa 01</p>
           <h2>Dados do cliente</h2>
           <p>Identifique o cliente e as condições elétricas de partida da instalação.</p>
         </header>
-        <form class="lv-card lv-form" id="formObra" novalidate>
+        <form class="dv-card lv-form" id="formObra" novalidate>
           <div class="lv-field">
             <label for="clienteNome">Nome do cliente</label>
             <input type="text" id="clienteNome" name="cliente" placeholder="Ex.: João da Silva" maxlength="120" required autocomplete="off" aria-describedby="clienteHint" />
             <span class="lv-field-hint" id="clienteHint" hidden>Informe o nome do cliente para continuar.</span>
           </div>
           <div class="lv-field">
-            <span class="lv-label">Tipo de instalação</span>
+            <span class="dv-label">Tipo de instalação</span>
             <div class="lv-seg" role="radiogroup" aria-label="Tipo de instalação" data-group="tipo">
               <span class="lv-seg-pill" aria-hidden="true"></span>
-              <button type="button" class="lv-seg-btn is-active" data-value="Residencial">Residencial</button>
-              <button type="button" class="lv-seg-btn" data-value="Comercial">Comercial</button>
-              <button type="button" class="lv-seg-btn" data-value="Industrial">Industrial</button>
+              <button type="button" class="lv-seg-btn is-active" data-value="Residencial" role="radio" aria-checked="true">Residencial</button>
+              <button type="button" class="lv-seg-btn" data-value="Comercial" role="radio" aria-checked="false">Comercial</button>
+              <button type="button" class="lv-seg-btn" data-value="Industrial" role="radio" aria-checked="false">Industrial</button>
             </div>
           </div>
           <div class="lv-field">
-            <span class="lv-label">Tensão</span>
+            <span class="dv-label">Tensão</span>
             <div class="lv-seg" role="radiogroup" aria-label="Tensão" data-group="tensao">
               <span class="lv-seg-pill" aria-hidden="true"></span>
-              <button type="button" class="lv-seg-btn is-active" data-value="127V">127V</button>
-              <button type="button" class="lv-seg-btn" data-value="220V">220V</button>
-              <button type="button" class="lv-seg-btn" data-value="380V">380V</button>
+              <button type="button" class="lv-seg-btn is-active" data-value="127V" role="radio" aria-checked="true">127V</button>
+              <button type="button" class="lv-seg-btn" data-value="220V" role="radio" aria-checked="false">220V</button>
+              <button type="button" class="lv-seg-btn" data-value="380V" role="radio" aria-checked="false">380V</button>
             </div>
           </div>
         </form>
         <div class="lv-actions">
-          <button type="button" class="lv-btn lv-btn-ghost" data-nav="back">Voltar</button>
-          <button type="button" class="lv-btn lv-btn-primary" data-nav="next">Continuar <b>→</b></button>
+          <button type="button" class="dv-btn dv-btn-ghost" data-nav="back">
+            <span class="dv-ic" data-ic="arrow-left"></span>
+            <span>Voltar</span>
+          </button>
+          <button type="button" class="dv-btn dv-btn-primary" data-nav="next">
+            <span>Continuar</span>
+            <span class="dv-ic" data-ic="arrow-right"></span>
+          </button>
         </div>
       </section>
 
-
       <section class="lv-panel" data-step="2" id="step-ambientes" hidden>
         <header class="lv-panel-head">
-          <p class="eyebrow">Etapa 02</p>
           <h2>Ambientes</h2>
           <p>Informe a quantidade e os pontos elétricos de cada ambiente.</p>
         </header>
         <div id="ambientesRoot" class="lv-stack"></div>
         <p class="lv-field-hint" id="ambientesHint" hidden>Inclua ao menos os ambientes obrigatórios: Quartos, Banheiros e Sala.</p>
         <div class="lv-actions">
-          <button type="button" class="lv-btn lv-btn-ghost" data-nav="back">Voltar</button>
-          <button type="button" class="lv-btn lv-btn-primary" data-nav="next">Continuar <b>→</b></button>
+          <button type="button" class="dv-btn dv-btn-ghost" data-nav="back">
+            <span class="dv-ic" data-ic="arrow-left"></span>
+            <span>Voltar</span>
+          </button>
+          <button type="button" class="dv-btn dv-btn-primary" data-nav="next">
+            <span>Continuar</span>
+            <span class="dv-ic" data-ic="arrow-right"></span>
+          </button>
         </div>
       </section>
 
-
       <section class="lv-panel" data-step="3" id="step-dimensionamento" hidden>
         <header class="lv-panel-head">
-          <p class="eyebrow">Etapa 03</p>
           <h2>Dimensionamento</h2>
-          <p>Informe a distância de cada circuito (TUG, TUE e Iluminação) de cada ambiente. A potência de cada circuito é somada automaticamente dos pontos elétricos da etapa anterior. O dimensionamento usa o mesmo motor de cálculo da calculadora.</p>
+          <p>Informe a distância de cada circuito (TUG, TUE e iluminação) de cada ambiente. A potência de cada circuito vem dos pontos da etapa anterior e o cálculo usa o mesmo motor da calculadora.</p>
         </header>
         <div id="dimensionamentoRoot" class="lv-stack"></div>
         <div id="advancedRoot" class="lv-stack"></div>
         <p class="lv-field-hint" id="dimensionamentoHint" hidden>Informe potência e distância de ao menos um circuito para dimensionar.</p>
         <div class="lv-actions">
-          <button type="button" class="lv-btn lv-btn-ghost" data-nav="back">Voltar</button>
-          <button type="button" class="lv-btn lv-btn-primary" data-nav="next">Continuar <b>→</b></button>
+          <button type="button" class="dv-btn dv-btn-ghost" data-nav="back">
+            <span class="dv-ic" data-ic="arrow-left"></span>
+            <span>Voltar</span>
+          </button>
+          <button type="button" class="dv-btn dv-btn-primary" data-nav="next">
+            <span>Continuar</span>
+            <span class="dv-ic" data-ic="arrow-right"></span>
+          </button>
         </div>
       </section>
 
-
       <section class="lv-panel" data-step="4" id="step-resumo" hidden>
         <header class="lv-panel-head">
-          <p class="eyebrow">Etapa 04</p>
           <h2>Resumo do levantamento</h2>
           <p>Totais dos pontos e dimensionamento por ambiente calculados pelo motor de cálculo.</p>
         </header>
         <div class="lv-summary-grid" id="resumoGrid"></div>
         <div class="lv-stack lv-stack-offset" id="circuitosResumoRoot"></div>
         <div class="lv-actions">
-          <button type="button" class="lv-btn lv-btn-ghost" data-nav="back">Voltar</button>
-          <button type="button" class="lv-btn lv-btn-primary" data-nav="next">Continuar <b>→</b></button>
+          <button type="button" class="dv-btn dv-btn-ghost" data-nav="back">
+            <span class="dv-ic" data-ic="arrow-left"></span>
+            <span>Voltar</span>
+          </button>
+          <button type="button" class="dv-btn dv-btn-primary" data-nav="next">
+            <span>Continuar</span>
+            <span class="dv-ic" data-ic="arrow-right"></span>
+          </button>
         </div>
       </section>
 
-
       <section class="lv-panel" data-step="5" id="step-final" hidden>
         <header class="lv-panel-head">
-          <p class="eyebrow">Etapa 05</p>
           <h2>Finalizar levantamento</h2>
           <p>Revise o memorial com os pontos e o dimensionamento por ambiente e gere o documento técnico.</p>
         </header>
         <div class="lv-final" id="finalRoot"></div>
-        <div class="lv-doc" id="docChoice">
+        <div class="lv-doc dv-card" id="docChoice">
           <header class="lv-doc-head">
             <span>Gerar documento</span>
             <p>Escolha o conteúdo do PDF a ser gerado. A lista de materiais é opcional.</p>
@@ -189,13 +260,16 @@
             </button>
           </div>
           <div class="lv-materials-preview" id="materialsPreview" hidden></div>
-          <p class="lv-field-hint" id="materialsHint" hidden>Não foi possível carregar o catálogo de materiais. Verifique a conexão e tente novamente.</p>
+          <p class="lv-field-hint" id="materialsHint" role="status" aria-live="polite" hidden>Não foi possível carregar o catálogo de materiais. Verifique a conexão e tente novamente.</p>
         </div>
         <div class="lv-actions lv-actions-final">
-          <button type="button" class="lv-btn lv-btn-ghost" data-nav="back">Voltar</button>
-          <button type="button" class="lv-btn lv-btn-primary" id="btnPdf">
+          <button type="button" class="dv-btn dv-btn-ghost" data-nav="back">
+            <span class="dv-ic" data-ic="arrow-left"></span>
+            <span>Voltar</span>
+          </button>
+          <button type="button" class="dv-btn dv-btn-primary dv-btn-lg" id="btnPdf">
             <span class="lv-btn-label">Finalizar levantamento</span>
-            <b>↓ PDF</b>
+            <span class="lv-btn-tag" data-pdf-tag>PDF</span>
           </button>
         </div>
         <p class="lv-pdf-status" id="pdfStatus" role="status" aria-live="polite"></p>
@@ -204,28 +278,26 @@
     </div>
   </main>
 
-  <footer class="lv-footer shell">
-    <span>DimenVolt Studio · Levantamento elétrico</span>
-    <a href="/">Voltar à landing</a>
+  <footer class="dv-footer">
+    <div class="dv-footer-inner">
+      <span class="dv-footer-left">
+        <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+        DimenVolt Studio · Levantamento elétrico
+      </span>
+      <span class="dv-footer-links">
+        <button type="button" class="dv-footer-link" data-clear-draft hidden>Limpar dados salvos</button>
+        <a href="/">Voltar à landing</a>
+      </span>
+    </div>
   </footer>
-
-
-  <nav class="lv-bottombar" aria-label="Navegação">
-    <a href="/" title="Início"><i class="fas fa-home"></i><span>Início</span></a>
-    <a href="/calculadora#calculator" title="Calculadora"><i class="fas fa-sliders-h"></i><span>Calculadora</span></a>
-    <a href="/levantamento" class="active" aria-current="page" title="Levantamento"><i class="fas fa-clipboard-list"></i><span>Levantamento</span></a>
-    <a href="/calculadora#cable-table" title="Tabela Cabos"><i class="fas fa-table"></i><span>Cabos</span></a>
-    <a href="/calculadora#breaker-table" title="Tabela Disjuntores"><i class="fas fa-bolt"></i><span>Disjuntores</span></a>
-    <a href="/calculadora#about" title="Sobre"><i class="fas fa-info-circle"></i><span>Sobre</span></a>
-  </nav>
 
   <script src="/src/frontend/scripts/motor_calculo.js"></script>
   <script src="/src/reports/pdfGenerator.js"></script>
   <script src="/src/reports/pdf-report.js"></script>
   <script src="/src/frontend/scripts/materials-service.js"></script>
   <script src="/src/frontend/scripts/levantamento.js"></script>
-
-
+  <script src="/src/frontend/scripts/theme.js"></script>
+  <script src="/src/frontend/scripts/select.js"></script>
   <script defer src="/_vercel/insights/script.js"></script>
 </body>
 </html>

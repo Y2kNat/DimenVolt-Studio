@@ -54,6 +54,11 @@
       .then(function (data) {
         catalog = data;
         return data;
+      })
+      .catch(function (err) {
+        // permite nova tentativa na próxima chamada
+        catalogPromise = null;
+        throw err;
       });
     return catalogPromise;
   }
@@ -114,6 +119,7 @@
     var out = [];
 
     function push(id, quantity, estimated) {
+      if (!(quantity > 0)) return;
       var material = catalog ? findById(catalog, id) : null;
       if (!material) return;
       var entry = {

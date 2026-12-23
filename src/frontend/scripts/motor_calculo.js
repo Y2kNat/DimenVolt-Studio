@@ -241,32 +241,53 @@
     return { withinLimit: true, lowMargin: false };
   }
 
+  function fmtBR(value, digits) {
+    var n = Number(value);
+    if (!isFinite(n)) return String(value);
+    return n.toLocaleString('pt-BR', {
+      minimumFractionDigits: digits || 0,
+      maximumFractionDigits: digits || 0
+    });
+  }
+
+  function fmtSection(value) {
+    return String(value).replace('.', ',');
+  }
+
   function generateReason(mat, selectedSection, ib, iz, vdPercent, maxDrop, minSize, rejectedSection, connectionType, breaker, alternativeSection, marginLevel, thermalEval) {
     var parts = [];
     var matLabel = mat === 'copper' ? 'Cobre' : 'Alumínio';
-    parts.push(selectedSection + ' mm² ' + matLabel + ' selecionado conforme NBR 5410');
-    parts.push('Ib (' + ib.toFixed(1) + 'A) ≤ In (' + breaker + 'A) ≤ Iz (' + iz.toFixed(1) + 'A)');
+    parts.push(fmtSection(selectedSection) + ' mm² ' + matLabel + ' selecionado conforme NBR 5410');
+    if (ib <= breaker && breaker <= iz) {
+      parts.push('Ib (' + fmtBR(ib, 1) + ' A) ≤ In (' + fmtBR(breaker, 0) + ' A) ≤ Iz (' + fmtBR(iz, 1) + ' A)');
+    } else {
+      parts.push('Coordenação Ib ≤ In ≤ Iz não atendida: Ib (' + fmtBR(ib, 1) + ' A), In (' + fmtBR(breaker, 0) + ' A), Iz (' + fmtBR(iz, 1) + ' A)');
+    }
     if (vdPercent <= maxDrop) {
       if (maxDrop - vdPercent <= 0.2) {
-        parts.push('Queda de tensão ' + vdPercent.toFixed(2) + '% dentro do limite máximo (' + maxDrop + '%), porém com margem muito reduzida');
+        parts.push('Queda de tensão ' + fmtBR(vdPercent, 2) + '% dentro do limite máximo (' + fmtBR(maxDrop, 2) + '%), porém com margem muito reduzida');
       } else {
-        parts.push('Queda de tensão ' + vdPercent.toFixed(2) + '% ≤ ' + maxDrop + '%');
+        parts.push('Queda de tensão ' + fmtBR(vdPercent, 2) + '% ≤ ' + fmtBR(maxDrop, 2) + '%');
       }
+    } else {
+      parts.push('Queda de tensão ' + fmtBR(vdPercent, 2) + '% acima do limite máximo (' + fmtBR(maxDrop, 2) + '%)');
     }
     if (minSize > 0 && selectedSection >= minSize) {
-      parts.push('Seção ≥ mínima exigida (' + minSize + ' mm²)');
+      parts.push('Seção ≥ mínima exigida (' + fmtSection(minSize) + ' mm²)');
+    } else if (minSize > 0) {
+      parts.push('Seção abaixo da mínima exigida (' + fmtSection(minSize) + ' mm²)');
     }
     if (rejectedSection && rejectedSection < selectedSection) {
-      parts.push(rejectedSection + ' mm² rejeitada por não atender todos os critérios simultaneamente');
+      parts.push(fmtSection(rejectedSection) + ' mm² rejeitada por não atender todos os critérios simultaneamente');
     }
     if (marginLevel === 'recommended' || marginLevel === 'high') {
       parts.push('Margem de segurança aplicada: seção aumentada conforme preferência do usuário');
     }
     if (thermalEval) {
-      parts.push('Margem térmica: ' + thermalEval.marginPercent.toFixed(1) + '% (' + thermalEval.message + ')');
+      parts.push('Margem térmica: ' + fmtBR(thermalEval.marginPercent, 1) + '% (' + thermalEval.message + ')');
     }
     if (alternativeSection && alternativeSection > selectedSection) {
-      parts.push('Recomenda-se avaliar ' + alternativeSection + ' mm² para maior margem de segurança e flexibilidade futura');
+      parts.push('Recomenda-se avaliar ' + fmtSection(alternativeSection) + ' mm² para maior margem de segurança e flexibilidade futura');
     }
     return parts.join('; ') + '.';
   }
@@ -487,11 +508,11 @@
 
     var phaseConductorsText = '';
     if (refConnection === 'phase-phase') {
-      phaseConductorsText = '2 x ' + finalSection + ' mm² ' + matLabel;
+      phaseConductorsText = '2 x ' + fmtSection(finalSection) + ' mm² ' + matLabel;
     } else if (refConnection === 'three-phase') {
-      phaseConductorsText = '3 x ' + finalSection + ' mm² ' + matLabel;
+      phaseConductorsText = '3 x ' + fmtSection(finalSection) + ' mm² ' + matLabel;
     } else {
-      phaseConductorsText = '1 x ' + finalSection + ' mm² ' + matLabel;
+      phaseConductorsText = '1 x ' + fmtSection(finalSection) + ' mm² ' + matLabel;
     }
 
     var neutralSection = getNeutralSection(finalSection, refConnection);
@@ -499,11 +520,11 @@
     if (neutralSection === null) {
       neutralText = 'Não aplicável (ligação fase-fase)';
     } else {
-      neutralText = neutralSection + ' mm² ' + matLabel;
+      neutralText = fmtSection(neutralSection) + ' mm² ' + matLabel;
     }
 
     var peSection = getPESection(finalSection);
-    var peText = peSection + ' mm² ' + matLabel;
+    var peText = fmtSection(peSection) + ' mm² ' + matLabel;
 
     var reasonText = generateReason(mat, finalSection, Ib, finalCorrectedAmp, dropPct, r.quedaTensaoMax, minSize, rejectedSection, refConnection, breaker, alternativeSection, r.margem, thermalEval);
 

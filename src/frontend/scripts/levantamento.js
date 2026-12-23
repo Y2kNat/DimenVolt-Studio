@@ -136,7 +136,7 @@
       }
       return false;
     });
-    if (found) found.potencia = num(potencia);
+    if (found) found.potencia = Math.max(0, num(potencia));
   }
 
   function createRoomState(def) {
@@ -205,6 +205,282 @@
     dimensionamentoHint: document.getElementById("dimensionamentoHint")
   };
 
+  /* ---------- Rascunho em localStorage ---------- */
+  var DRAFT_NAME = "levantamento";
+  var draftSaver = window.DimenVoltDraft
+    ? window.DimenVoltDraft.createAutoSaver(DRAFT_NAME, { getState: serializeDraft, delay: 350 })
+    : null;
+  var pendingDraft = window.DimenVoltDraft ? window.DimenVoltDraft.load(DRAFT_NAME) : null;
+  var draftNoticeVisible = !!pendingDraft;
+  var hasStoredDraft = !!pendingDraft;
+
+  function scheduleDraftSave() {
+    hasStoredDraft = true;
+    if (draftSaver) draftSaver.schedule();
+    updateDraftUi();
+  }
+
+  function setSegActive(groupKey, value) {
+    var group = document.querySelector('.lv-seg[data-group="' + groupKey + '"]');
+    if (!group) return;
+    group.querySelectorAll(".lv-seg-btn").forEach(function (b) {
+      var active = b.getAttribute("data-value") === value;
+      b.classList.toggle("is-active", active);
+      b.setAttribute("aria-checked", active ? "true" : "false");
+    });
+    if (window.DimenVoltSyncSeg) window.DimenVoltSyncSeg(group);
+  }
+
+  function draftMetaText(draft) {
+    var saved = draft && draft.state ? draft.state : {};
+    var rooms = 0;
+    (Array.isArray(saved.rooms) ? saved.rooms : []).forEach(function (r) {
+      if (r && r.enabled && Array.isArray(r.units)) rooms += r.units.length;
+    });
+    var when;
+    try {
+      when = new Intl.DateTimeFormat("pt-BR", {
+        day: "2-digit",
+        month: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit"
+      }).format(new Date(draft.savedAt || Date.now()));
+    } catch (e) {
+      when = new Date(draft.savedAt || Date.now()).toLocaleString("pt-BR");
+    }
+    var parts = [];
+    if (rooms > 0) parts.push(rooms + (rooms === 1 ? " ambiente" : " ambientes"));
+    parts.push("salvo em " + when);
+    return parts.join(" · ");
+  }
+
+  function updateDraftUi() {
+    var notice = document.getElementById("draftNotice");
+    if (notice) {
+      notice.hidden = !draftNoticeVisible;
+      var meta = document.getElementById("draftNoticeMeta");
+      if (meta) meta.textContent = draftNoticeVisible && pendingDraft ? draftMetaText(pendingDraft) : "";
+    }
+    document.querySelectorAll("[data-clear-draft]").forEach(function (btn) {
+      btn.hidden = !hasStoredDraft;
+    });
+  }
+
+  function serializeDraft() {
+    return {
+      step: state.step,
+      docType: state.docType,
+      cliente: { nome: state.cliente.nome || "" },
+      obra: { tipo: state.obra.tipo, tensao: state.obra.tensao },
+      dimsEnabled: !!state.dimensionamento.dimsEnabled,
+      rooms: state.rooms.map(function (room) {
+        return {
+          id: room.id,
+          enabled: room.enabled,
+          count: room.count,
+          units: room.units.map(function (u) {
+            return {
+              tug: (u.tug || []).map(function (p) {
+                return { id: num(p.id), potencia: Math.max(0, num(p.potencia)) };
+              }),
+              tue: (u.tue || []).map(function (p) {
+                return { id: num(p.id), potencia: Math.max(0, num(p.potencia)), distancia: Math.max(0, num(p.distancia)) };
+              }),
+              iluminacao: (u.iluminacao || []).map(function (p) {
+                return { id: num(p.id), potencia: Math.max(0, num(p.potencia)) };
+              }),
+              interruptores: clampInt(u.interruptores, 0, 100000),
+              comprimento: Math.max(0, num(u.comprimento)),
+              largura: Math.max(0, num(u.largura)),
+              altura: Math.max(0, num(u.altura)),
+              dimensionamento: {
+                tug: { distancia: Math.max(0, num(u.dimensionamento && u.dimensionamento.tug ? u.dimensionamento.tug.distancia : 0)) },
+                iluminacao: { distancia: Math.max(0, num(u.dimensionamento && u.dimensionamento.iluminacao ? u.dimensionamento.iluminacao.distancia : 0)) }
+              }
+            };
+          })
+        };
+      })
+    };
+  }
+
+  function draftPoints(raw, type) {
+    var list = Array.isArray(raw) ? raw.slice(0, 40) : [];
+    var used = {};
+    return list.map(function (p, idx) {
+      var id = clampInt(p && p.id, 1, 100000) || idx + 1;
+      while (used[id]) id++;
+      used[id] = true;
+      var point = { id: id, potencia: Math.max(0, num(p && p.potencia)) };
+      if (type === "tue") {
+        point.distancia = Math.max(0, num(p && p.distancia));
+        point.result = null;
+        point.error = null;
+      }
+      return point;
+    });
+  }
+
+  function restoreDraftState(saved) {
+    if (!saved || typeof saved !== "object") return false;
+    state.docType = saved.docType === "materials" ? "materials" : "survey";
+    state.cliente = { nome: String((saved.cliente && saved.cliente.nome) || "").slice(0, 120) };
+    var tipo = saved.obra && saved.obra.tipo;
+    var tensao = saved.obra && saved.obra.tensao;
+    state.obra = {
+      tipo: ["Residencial", "Comercial", "Industrial"].indexOf(tipo) !== -1 ? tipo : "Residencial",
+      tensao: ["127V", "220V", "380V"].indexOf(tensao) !== -1 ? tensao : "127V"
+    };
+    state.dimensionamento.dimsEnabled = !!saved.dimsEnabled;
+    var savedRooms = Array.isArray(saved.rooms) ? saved.rooms : [];
+    state.rooms = ROOM_DEFS.map(function (def) {
+      var room = createRoomState(def);
+      var savedRoom = null;
+      for (var i = 0; i < savedRooms.length; i++) {
+        if (savedRooms[i] && savedRooms[i].id === def.id) {
+          savedRoom = savedRooms[i];
+          break;
+        }
+      }
+      if (!savedRoom) return room;
+      var savedUnits = Array.isArray(savedRoom.units) ? savedRoom.units : [];
+      if (def.required) {
+        room.enabled = true;
+        room.count = clampInt(savedRoom.count || savedUnits.length || 1, 1, 12);
+      } else {
+        room.enabled = !!savedRoom.enabled && savedUnits.length > 0;
+        room.count = room.enabled ? clampInt(savedRoom.count || savedUnits.length || 1, 1, 12) : 0;
+      }
+      room.units = [];
+      for (var k = 0; k < room.count; k++) {
+        var su = savedUnits[k] || {};
+        var unit = blankUnit();
+        unit.tug = draftPoints(su.tug, "tug");
+        unit.tue = draftPoints(su.tue, "tue");
+        unit.iluminacao = draftPoints(su.iluminacao, "iluminacao");
+        unit.interruptores = clampInt(su.interruptores, 0, 100000);
+        unit.comprimento = Math.max(0, num(su.comprimento));
+        unit.largura = Math.max(0, num(su.largura));
+        unit.altura = su.altura === undefined ? 2.7 : Math.max(0, num(su.altura));
+        var savedDim = su.dimensionamento || {};
+        unit.dimensionamento.tug.distancia = Math.max(0, num(savedDim.tug && savedDim.tug.distancia));
+        unit.dimensionamento.iluminacao.distancia = Math.max(0, num(savedDim.iluminacao && savedDim.iluminacao.distancia));
+        room.units.push(unit);
+      }
+      return room;
+    });
+    state.step = clampInt(saved.step, 0, 5);
+    return true;
+  }
+
+  function showStepImmediately(step) {
+    var target = document.querySelector('.lv-panel[data-step="' + step + '"]');
+    if (!target) return;
+    document.querySelectorAll(".lv-panel").forEach(function (panel) {
+      panel.classList.remove("is-active", "is-exit");
+      panel.hidden = panel !== target;
+    });
+    target.classList.add("is-active");
+    if (step !== 0) {
+      var step0 = document.querySelector('.lv-panel[data-step="0"]');
+      if (step0) step0.dataset.seen = "1";
+    }
+    state.step = step;
+    updateProgress(step);
+    if (step === 1) initSegPills();
+    if (step === 2) renderAmbientes();
+    if (step === 3) renderDimensionamento();
+    if (step === 4) renderResumo();
+    if (step === 5) renderFinal();
+  }
+
+  function applyDraft(draft) {
+    if (!draft || draft.v !== 1 || !draft.state) return;
+    if (!restoreDraftState(draft.state)) return;
+    pendingDraft = null;
+    draftNoticeVisible = false;
+    if (draftSaver) draftSaver.arm();
+    els.clienteNome.value = state.cliente.nome;
+    els.clienteNome.classList.remove("is-invalid");
+    els.clienteNome.removeAttribute("aria-invalid");
+    setSegActive("tipo", state.obra.tipo);
+    setSegActive("tensao", state.obra.tensao);
+    hideHint(els.clienteHint);
+    hideHint(els.ambientesHint);
+    hideHint(els.dimensionamentoHint);
+    updateDraftUi();
+    engineLoadPromise.then(function () {
+      recomputeDimensioning();
+      if (state.step > 0) {
+        showStepImmediately(state.step);
+      } else {
+        updateProgress(0);
+        initSegPills();
+      }
+      toast("Rascunho restaurado.");
+    });
+  }
+
+  function resetLevantamento() {
+    state.step = 0;
+    state.docType = "survey";
+    state.cliente = { nome: "" };
+    state.obra = { tipo: "Residencial", tensao: "127V" };
+    state.dimensionamento.dimsEnabled = false;
+    state.dimensionamento.prefilledCircuits = false;
+    state.dimensionamento.circuits = {
+      iluminacao: blankCircuit(),
+      tug: blankCircuit(),
+      tue: blankCircuit()
+    };
+    state.rooms = ROOM_DEFS.map(createRoomState);
+    materialsState.list = null;
+    els.clienteNome.value = "";
+    els.clienteNome.classList.remove("is-invalid");
+    els.clienteNome.removeAttribute("aria-invalid");
+    setSegActive("tipo", "Residencial");
+    setSegActive("tensao", "127V");
+    hideHint(els.clienteHint);
+    hideHint(els.ambientesHint);
+    hideHint(els.dimensionamentoHint);
+    els.ambientesRoot.innerHTML = "";
+    els.dimensionamentoRoot.innerHTML = "";
+    els.advancedRoot.innerHTML = "";
+    els.resumoGrid.innerHTML = "";
+    els.circuitosResumoRoot.innerHTML = "";
+    els.finalRoot.innerHTML = "";
+    if (els.materialsPreview) {
+      els.materialsPreview.hidden = true;
+      els.materialsPreview.innerHTML = "";
+    }
+    resetPdfFeedback();
+    pendingDraft = null;
+    draftNoticeVisible = false;
+    hasStoredDraft = false;
+    updateDraftUi();
+    showStepImmediately(0);
+  }
+
+  function clearDraftAndReset() {
+    if (!window.confirm("Limpar os dados salvos do levantamento?")) return;
+    if (draftSaver) draftSaver.clear();
+    resetLevantamento();
+    toast("Dados salvos removidos.");
+  }
+
+  function initDraft() {
+    updateDraftUi();
+    var resume = document.getElementById("btnResumeDraft");
+    if (resume) {
+      resume.addEventListener("click", function () {
+        if (pendingDraft) applyDraft(pendingDraft);
+      });
+    }
+    document.querySelectorAll("[data-clear-draft]").forEach(function (btn) {
+      btn.addEventListener("click", clearDraftAndReset);
+    });
+  }
+
   function num(value) {
     var n = parseFloat(String(value).replace(",", "."));
     return Number.isFinite(n) ? n : 0;
@@ -234,6 +510,47 @@
       .replace(/</g, "&lt;")
       .replace(/>/g, "&gt;")
       .replace(/"/g, "&quot;");
+  }
+
+  function icon(name) {
+    return window.DimenVoltIcon ? window.DimenVoltIcon(name) : "";
+  }
+
+  function haptic(name) {
+    var h = window.DimenVoltHaptics;
+    if (h && typeof h[name] === "function") h[name]();
+  }
+
+  function bump(el) {
+    if (el && window.DimenVoltMotion) window.DimenVoltMotion.bump(el);
+  }
+
+  function motionReduced() {
+    return !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  }
+
+  function playEnter(el) {
+    if (!el || motionReduced()) return;
+    el.classList.remove("lv-enter");
+    void el.offsetWidth;
+    el.classList.add("lv-enter");
+    window.setTimeout(function () {
+      el.classList.remove("lv-enter");
+    }, 220);
+  }
+
+  function setLive(el, text) {
+    if (!el || el.textContent === text) return;
+    el.textContent = text;
+    bump(el);
+  }
+
+  function applyStagger(container, cap) {
+    if (!container) return;
+    var max = cap || 6;
+    Array.prototype.forEach.call(container.children, function (el, i) {
+      el.style.setProperty("--i", Math.min(i, max));
+    });
   }
 
   function getEnabledRooms() {
@@ -280,7 +597,7 @@
       totals.tue.potencia += tueP;
       totals.iluminacao.pontos += unitIluminacaoCount(u);
       totals.iluminacao.potencia += iluP;
-      totals.interruptores += num(u.interruptores);
+      totals.interruptores += clampInt(u.interruptores, 0, 100000);
       totals.potencia += tugP + tueP + iluP;
       var area = num(u.comprimento) * num(u.largura);
       var peri = 2 * (num(u.comprimento) + num(u.largura));
@@ -333,9 +650,13 @@
 
   function activeCircuitCount() {
     var count = 0;
-    CIRCUIT_DEFS.forEach(function (def) {
-      var c = state.dimensionamento.circuits[def.key];
-      if (num(c.potencia) > 0 && num(c.distancia) > 0) count++;
+    flattenUnits().forEach(function (item) {
+      var u = item.unit;
+      if (unitTugPower(u) > 0) count++;
+      if (unitIluminacaoPower(u) > 0) count++;
+      (u.tue || []).forEach(function (p) {
+        if (num(p.potencia) > 0) count++;
+      });
     });
     return Math.max(1, count);
   }
@@ -463,14 +784,29 @@
     flattenUnits().forEach(function (item) {
       var u = item.unit;
 
-      if (unitTugPower(u) > 0) dimensionUnit(u, "tug");
+      if (unitTugPower(u) > 0) {
+        dimensionUnit(u, "tug");
+      } else {
+        u.dimensionamento.tug.result = null;
+        u.dimensionamento.tug.error = null;
+      }
 
       (u.tue || []).forEach(function (p) {
         ensureTueDim(p);
-        if (num(p.potencia) > 0) dimensionUnit(u, "tue", p.id);
+        if (num(p.potencia) > 0) {
+          dimensionUnit(u, "tue", p.id);
+        } else {
+          p.result = null;
+          p.error = null;
+        }
       });
 
-      if (unitIluminacaoPower(u) > 0) dimensionUnit(u, "iluminacao");
+      if (unitIluminacaoPower(u) > 0) {
+        dimensionUnit(u, "iluminacao");
+      } else {
+        u.dimensionamento.iluminacao.result = null;
+        u.dimensionamento.iluminacao.error = null;
+      }
     });
   }
 
@@ -479,22 +815,80 @@
     flattenUnits().forEach(function (item) {
       var u = item.unit;
 
-      var tugRes = u.dimensionamento.tug.result;
-      if (tugRes && tugRes.ok && tugRes.ib) total += tugRes.ib;
+      if (unitTugPower(u) > 0) {
+        var tugRes = u.dimensionamento.tug.result;
+        if (tugRes && tugRes.ok && tugRes.ib) total += tugRes.ib;
+      }
 
       (u.tue || []).forEach(function (p) {
         ensureTueDim(p);
-        if (p.result && p.result.ok && p.result.ib) total += p.result.ib;
+        if (num(p.potencia) > 0 && p.result && p.result.ok && p.result.ib) total += p.result.ib;
       });
 
-      var iluRes = u.dimensionamento.iluminacao.result;
-      if (iluRes && iluRes.ok && iluRes.ib) total += iluRes.ib;
+      if (unitIluminacaoPower(u) > 0) {
+        var iluRes = u.dimensionamento.iluminacao.result;
+        if (iluRes && iluRes.ok && iluRes.ib) total += iluRes.ib;
+      }
     });
     return total;
   }
 
   function generalBreakerCurrent() {
     return totalDesignCurrent() * 0.7;
+  }
+
+  function breakerSeries() {
+    var db = engine && typeof engine.getDB === "function" ? engine.getDB() : null;
+    var list = db && db.circuitBreakers && db.circuitBreakers.standard_breakers;
+    if (Array.isArray(list) && list.length) {
+      return list
+        .map(function (b) { return b.rated_current_A; })
+        .sort(function (a, b) { return a - b; });
+    }
+    return [6, 10, 16, 20, 25, 32, 40, 50, 63, 80, 100, 125, 160, 200, 250];
+  }
+
+  function maxBranchBreaker() {
+    var max = 0;
+    flattenUnits().forEach(function (item) {
+      var u = item.unit;
+      [u.dimensionamento.tug.result, u.dimensionamento.iluminacao.result].forEach(function (r) {
+        if (r && r.ok && r.breaker > max) max = r.breaker;
+      });
+      (u.tue || []).forEach(function (p) {
+        ensureTueDim(p);
+        if (p.result && p.result.ok && p.breaker > max) max = p.breaker;
+      });
+    });
+    return max;
+  }
+
+  // Disjuntor geral: menor valor comercial >= max(Ib total × 0,7; maior disjuntor de circuito)
+  function generalBreakerSelection() {
+    var soma = totalDesignCurrent();
+    var corrente = soma * 0.7;
+    var minimo = Math.max(corrente, maxBranchBreaker());
+    var series = breakerSeries();
+    var chosen = null;
+    for (var i = 0; i < series.length; i++) {
+      if (series[i] >= minimo) {
+        chosen = series[i];
+        break;
+      }
+    }
+    return {
+      somaIb: soma,
+      fator: 0.7,
+      correnteAjustada: corrente,
+      disjuntorSugerido: chosen,
+      excedeSerie: chosen === null
+    };
+  }
+
+  function generalBreakerText(sel) {
+    if (sel.disjuntorSugerido != null) return sel.disjuntorSugerido + " A";
+    var series = breakerSeries();
+    return "acima de " + series[series.length - 1] + " A";
   }
 
   function conductorCountFor(res) {
@@ -518,7 +912,9 @@
       toastEl = document.createElement("div");
       toastEl.className = "lv-toast";
       toastEl.setAttribute("role", "status");
+      toastEl.setAttribute("aria-live", "polite");
       document.body.appendChild(toastEl);
+      void toastEl.offsetWidth;
     }
     toastEl.textContent = message;
     toastEl.classList.toggle("is-error", type === "error");
@@ -538,7 +934,9 @@
   }
 
   function hideHint(el) {
-    if (el) el.hidden = true;
+    if (!el) return;
+    el.hidden = true;
+    el.classList.remove("is-shown");
   }
 
 
@@ -548,7 +946,7 @@
     els.progress.hidden = !show;
     if (!show) return;
     var pct = ((step - 1) / 4) * 100;
-    els.progressFill.style.width = pct + "%";
+    els.progressFill.style.transform = "scaleX(" + pct / 100 + ")";
     els.progressLabel.textContent = STEP_LABELS[step] || "";
     document.querySelectorAll(".lv-progress-node").forEach(function (node) {
       var n = parseInt(node.getAttribute("data-node"), 10);
@@ -557,18 +955,37 @@
     });
   }
 
+  var navToken = 0;
+
   function goToStep(next) {
     var current = document.querySelector(".lv-panel.is-active");
     var target = document.querySelector('.lv-panel[data-step="' + next + '"]');
     if (!target || next === state.step) return;
 
+    var stage = document.getElementById("lvStage");
+    if (stage) stage.style.setProperty("--lv-dir", next > state.step ? "1" : "-1");
+    var step0 = document.querySelector('.lv-panel[data-step="0"]');
+    if (step0 && state.step === 0) step0.dataset.seen = "1";
+    // limpa estados de validação de etapas anteriores
+    hideHint(els.clienteHint);
+    hideHint(els.ambientesHint);
+    hideHint(els.dimensionamentoHint);
+    els.clienteNome.classList.remove("is-invalid");
+    els.clienteNome.removeAttribute("aria-invalid");
+    var token = ++navToken;
+
     function activate() {
+      haptic("step");
       document.querySelectorAll(".lv-panel").forEach(function (panel) {
         panel.classList.remove("is-active", "is-exit");
         panel.hidden = true;
       });
       target.hidden = false;
       target.classList.add("is-active");
+      if (next === 0) {
+        if (target.dataset.seen === "1") target.classList.add("is-revisited");
+        target.dataset.seen = "1";
+      }
       if (next === 1) initSegPills();
       state.step = next;
       updateProgress(next);
@@ -576,17 +993,24 @@
       if (next === 3) renderDimensionamento();
       if (next === 4) renderResumo();
       if (next === 5) renderFinal();
-      window.scrollTo({ top: 0, behavior: "smooth" });
+      scheduleDraftSave();
+      window.scrollTo({ top: 0, behavior: "instant" });
+      var title = target.querySelector("h1, h2");
+      if (title) {
+        title.setAttribute("tabindex", "-1");
+        title.focus({ preventScroll: true });
+      }
     }
 
-    if (current && !current.hidden) {
-      current.classList.remove("is-active");
+    // mantém .is-active durante a saída para o layout não saltar; só esconde após a animação
+    if (current && !current.hidden && !motionReduced()) {
       current.classList.add("is-exit");
       window.setTimeout(function () {
-        current.classList.remove("is-exit");
+        if (token !== navToken) return;
+        current.classList.remove("is-active", "is-exit");
         current.hidden = true;
         activate();
-      }, 165);
+      }, 100);
     } else {
       activate();
     }
@@ -596,12 +1020,13 @@
     var nome = (els.clienteNome.value || "").trim();
     state.cliente.nome = nome;
     if (!nome) {
+      els.clienteNome.classList.remove("is-invalid");
+      void els.clienteNome.offsetWidth;
       els.clienteNome.classList.add("is-invalid");
+      els.clienteNome.setAttribute("aria-invalid", "true");
       els.clienteNome.focus();
-      window.setTimeout(function () {
-        els.clienteNome.classList.remove("is-invalid");
-      }, 400);
       showHint(els.clienteHint);
+      haptic("warning");
       toast("Informe o nome do cliente para continuar.", "error");
       return false;
     }
@@ -618,6 +1043,7 @@
     });
     if (!ok) {
       showHint(els.ambientesHint);
+      haptic("warning");
       toast("Inclua ao menos os ambientes obrigatórios: Quartos, Banheiros e Sala.", "error");
       return false;
     }
@@ -645,6 +1071,7 @@
     });
     if (!any) {
       showHint(els.dimensionamentoHint);
+      haptic("warning");
       toast("Informe potência e distância de ao menos um circuito de ambiente para dimensionar.", "error");
       return false;
     }
@@ -699,6 +1126,23 @@
       return unitPointsHtml(room, unit, index);
     }).join("");
 
+    var controls = "";
+    if (room.enabled) {
+      controls +=
+        '<div class="lv-qty-row">' +
+          '<span class="lv-qty-label">Qtd.</span>' +
+          '<div class="lv-qty-control">' +
+            '<button type="button" data-action="qty-dec" aria-label="Diminuir ' + escapeHtml(room.label) + '"' + (room.count <= 1 ? " disabled" : "") + '>' + icon("minus") + "</button>" +
+            "<span>" + room.count + "</span>" +
+            '<button type="button" data-action="qty-inc" aria-label="Aumentar ' + escapeHtml(room.label) + '"' + (room.count >= 12 ? " disabled" : "") + '>' + icon("plus") + "</button>" +
+          "</div>" +
+        "</div>";
+    }
+    if (!room.required) {
+      controls +=
+        '<button type="button" class="lv-toggle' + (room.enabled ? " is-on" : "") + '" data-action="toggle" aria-pressed="' + room.enabled + '" aria-label="' + (room.enabled ? "Desativar " : "Ativar ") + escapeHtml(room.label) + '"></button>';
+    }
+
     return (
       '<article class="lv-room' + (room.enabled ? "" : " is-disabled") + '" data-room="' + room.id + '">' +
         '<div class="lv-room-head">' +
@@ -708,20 +1152,10 @@
               (room.required ? "Obrigatório" : "Opcional") +
             "</span>" +
           "</div>" +
-          (room.required
-            ? ""
-            : '<button type="button" class="lv-toggle' + (room.enabled ? " is-on" : "") + '" data-action="toggle" aria-pressed="' + room.enabled + '" aria-label="Ativar ' + escapeHtml(room.label) + '"></button>') +
+          '<div class="lv-room-controls">' + controls + "</div>" +
         "</div>" +
         (room.enabled
           ? '<div class="lv-room-body">' +
-              '<div class="lv-qty-row">' +
-                '<label class="lv-label">Quantidade</label>' +
-                '<div class="lv-qty-control">' +
-                  '<button type="button" data-action="qty-dec" aria-label="Diminuir">−</button>' +
-                  "<span>" + room.count + "</span>" +
-                  '<button type="button" data-action="qty-inc" aria-label="Aumentar">+</button>' +
-                "</div>" +
-              "</div>" +
               '<div class="lv-units">' + unitsHtml + "</div>" +
             "</div>"
           : "") +
@@ -740,15 +1174,17 @@
       '<div class="lv-unit" data-unit="' + index + '">' +
         '<div class="lv-unit-head">' +
           "<strong>" + escapeHtml(room.unitLabel) + " " + (index + 1) + "</strong>" +
-          "<span>Pontos elétricos</span>" +
         "</div>" +
         pointGroupHtml(unit, "tug") +
         pointGroupHtml(unit, "tue") +
         pointGroupHtml(unit, "iluminacao") +
-        '<div class="lv-metrics">' +
-          fieldHtml("interruptores", "Interruptores", unit.interruptores) +
+        '<div class="lv-unit-foot">' +
+          '<div class="lv-metric lv-metric-inline">' +
+            "<label>Interruptores</label>" +
+            '<input type="number" inputmode="numeric" min="0" step="1" data-field="interruptores" aria-label="Interruptores (pontos)" value="' + escapeHtml(String(clampInt(unit.interruptores || 0, 0, 100000))) + '" />' +
+          "</div>" +
+          unitTotalsHtml(unit) +
         "</div>" +
-        unitTotalsHtml(unit) +
       "</div>"
     );
   }
@@ -759,8 +1195,8 @@
     var inputs = list.map(function (p) {
       return (
         '<div class="lv-pt-input">' +
-          "<label>" + escapeHtml(def.label + " " + p.id) + " · Potência (W)</label>" +
-          '<input type="number" inputmode="decimal" min="0" step="any" data-field="' + type + '.potencia" data-idx="' + num(p.id) + '" value="' + escapeHtml(String(num(p.potencia) || 0)) + '" />' +
+          "<label>" + escapeHtml(def.label + " " + p.id) + "</label>" +
+          '<input type="number" inputmode="decimal" min="0" step="any" data-field="' + type + '.potencia" data-idx="' + num(p.id) + '" value="' + escapeHtml(String(num(p.potencia) || 0)) + '" aria-label="Potência ' + escapeHtml(def.label + " " + p.id) + ' (W)" />' +
         "</div>"
       );
     }).join("");
@@ -769,10 +1205,10 @@
         '<div class="lv-point-head">' +
           '<span class="lv-point-name">' + def.label + "</span>" +
           '<span class="lv-point-hint">' + escapeHtml(def.hint) + "</span>" +
-          '<div class="lv-qty-control">' +
-            '<button type="button" data-action="pt-dec" data-pt="' + type + '" aria-label="Diminuir ' + def.label + '">−</button>' +
+          '<div class="lv-qty-control lv-qty-sm">' +
+            '<button type="button" data-action="pt-dec" data-pt="' + type + '" aria-label="Diminuir ' + def.label + '"' + (list.length <= 0 ? " disabled" : "") + '>' + icon("minus") + "</button>" +
             "<span>" + list.length + "</span>" +
-            '<button type="button" data-action="pt-inc" data-pt="' + type + '" aria-label="Aumentar ' + def.label + '">+</button>' +
+            '<button type="button" data-action="pt-inc" data-pt="' + type + '" aria-label="Aumentar ' + def.label + '"' + (list.length >= 40 ? " disabled" : "") + '>' + icon("plus") + "</button>" +
           "</div>" +
         "</div>" +
         (list.length ? '<div class="lv-pt-inputs">' + inputs + "</div>" : "") +
@@ -795,11 +1231,11 @@
     );
   }
 
-  function fieldHtml(key, label, value) {
+  function fieldHtml(key, label, value, ariaLabel) {
     return (
       '<div class="lv-metric">' +
         "<label>" + escapeHtml(label) + "</label>" +
-        '<input type="number" inputmode="decimal" min="0" step="any" data-field="' + key + '" value="' + escapeHtml(String(value || 0)) + '" />' +
+        '<input type="number" inputmode="decimal" min="0" step="any" data-field="' + key + '" aria-label="' + escapeHtml(ariaLabel || label) + '" value="' + escapeHtml(String(value || 0)) + '" />' +
       "</div>"
     );
   }
@@ -809,22 +1245,19 @@
     return items.map(function (item, globalIndex) {
       var u = item.unit;
       return (
-        '<article class="lv-room" data-dim-index="' + globalIndex + '">' +
-          '<div class="lv-room-head">' +
-            '<div class="lv-room-title"><strong>' + escapeHtml(item.unitLabel) + "</strong>" +
-              '<span class="lv-badge">' + escapeHtml(item.roomLabel) + "</span>" +
-            "</div>" +
+        '<article class="lv-dim-card" data-dim-index="' + globalIndex + '" style="--i:' + Math.min(globalIndex, 8) + '">' +
+          '<div class="lv-dim-card-head">' +
+            "<strong>" + escapeHtml(item.unitLabel) + "</strong>" +
+            '<span class="lv-badge">' + escapeHtml(item.roomLabel) + "</span>" +
           "</div>" +
-          '<div class="lv-room-body">' +
-            '<div class="lv-metrics">' +
-              fieldHtml("comprimento", "Comprimento (m)", u.comprimento) +
-              fieldHtml("largura", "Largura (m)", u.largura) +
-              fieldHtml("altura", "Pé-direito (m)", u.altura) +
-            "</div>" +
-            '<div class="lv-calc-row">' +
-              '<div class="lv-calc-pill"><span>Área</span><strong data-live="area">' + formatNumber(unitArea(u), 2) + " m²</strong></div>" +
-              '<div class="lv-calc-pill"><span>Perímetro</span><strong data-live="perimetro">' + formatNumber(unitPerimeter(u), 2) + " m</strong></div>" +
-            "</div>" +
+          '<div class="lv-metrics">' +
+            fieldHtml("comprimento", "Comprimento (m)", u.comprimento) +
+            fieldHtml("largura", "Largura (m)", u.largura) +
+            fieldHtml("altura", "Pé-direito (m)", u.altura) +
+          "</div>" +
+          '<div class="lv-calc-row">' +
+            '<div class="lv-calc-pill"><span>Área</span><strong data-live="area">' + formatNumber(unitArea(u), 2) + " m²</strong></div>" +
+            '<div class="lv-calc-pill"><span>Perímetro</span><strong data-live="perimetro">' + formatNumber(unitPerimeter(u), 2) + " m</strong></div>" +
           "</div>" +
         "</article>"
       );
@@ -834,12 +1267,12 @@
   function circuitKvHtml(res) {
     var statusClass = res.status.class === "safe" ? "is-safe" : "is-warn";
     return (
-      "<dt>Corrente (Ib)</dt><dd>" + res.ib.toFixed(2) + " A</dd>" +
+      "<dt>Corrente (Ib)</dt><dd>" + formatNumber(res.ib, 2) + " A</dd>" +
       "<dt>Condutor (fase)</dt><dd>" + escapeHtml(res.texts.phase) + "</dd>" +
       "<dt>Neutro</dt><dd>" + escapeHtml(res.texts.neutral) + "</dd>" +
       "<dt>PE</dt><dd>" + escapeHtml(res.texts.pe) + "</dd>" +
       "<dt>Disjuntor</dt><dd>" + res.breaker + " A</dd>" +
-      "<dt>Queda de tensão</dt><dd>" + res.dropPct.toFixed(2) + " %</dd>" +
+      "<dt>Queda de tensão</dt><dd>" + formatNumber(res.dropPct, 2) + " %</dd>" +
       "<dt>Status</dt><dd class='" + statusClass + "'>" + escapeHtml(res.status.text) + "</dd>"
     );
   }
@@ -894,17 +1327,16 @@
     var on = state.dimensionamento.dimsEnabled;
     return (
       '<div class="lv-advanced">' +
-        "<header><span>⚙ Opções avançadas</span><em>opcional</em></header>" +
         '<div class="lv-adv-row">' +
           '<div class="lv-adv-copy">' +
-            "<strong>Dimensões dos ambientes</strong>" +
-            "<span>Informe comprimento, largura e pé-direito. Área e perímetro são calculados automaticamente. Não é obrigatório para concluir o levantamento.</span>" +
+            "<strong>" + icon("settings") + " Opções avançadas</strong>" +
+            "<span>Dimensões dos ambientes: comprimento, largura e pé-direito. Área e perímetro são calculados automaticamente. Opcional.</span>" +
           "</div>" +
-          '<button type="button" class="lv-toggle' + (on ? " is-on" : "") + '" data-action="toggle-dims" aria-pressed="' + on + '" aria-label="Ativar dimensões dos ambientes"></button>' +
+          '<button type="button" class="lv-toggle' + (on ? " is-on" : "") + '" data-action="toggle-dims" aria-pressed="' + on + '" aria-label="' + (on ? "Desativar" : "Ativar") + ' dimensões dos ambientes"></button>' +
         "</div>" +
         (on
-          ? '<div class="lv-stack" id="dimensoesRoot">' + dimensoesHtml() + "</div>"
-          : '<div class="lv-stack" id="dimensoesRoot" hidden></div>') +
+          ? '<div class="lv-stack lv-dims" id="dimensoesRoot">' + dimensoesHtml() + "</div>"
+          : '<div class="lv-stack lv-dims" id="dimensoesRoot" hidden></div>') +
       "</div>"
     );
   }
@@ -913,6 +1345,7 @@
     engineLoadPromise.then(function () {
       recomputeDimensioning();
       els.dimensionamentoRoot.innerHTML = circuitTypesDimensionamentoHtml();
+      applyStagger(els.dimensionamentoRoot, 5);
       els.advancedRoot.innerHTML = advancedOptionsHtml();
     }).catch(function (err) {
       els.dimensionamentoRoot.innerHTML =
@@ -926,9 +1359,13 @@
     if (units.length === 0) {
       return '<p class="lv-session-note">Nenhum ambiente ativo. Volte à etapa de ambientes para incluir ao menos os obrigatórios.</p>';
     }
-    return CIRCUIT_DEFS.map(function (def) {
+    var cards = CIRCUIT_DEFS.map(function (def) {
       return circuitTypeCardHtml(def, units);
     }).join("");
+    if (!cards) {
+      return '<p class="lv-session-note">Nenhum circuito com potência informada. Volte à etapa 2 e informe a potência dos pontos elétricos para dimensionar.</p>';
+    }
+    return cards;
   }
 
   function circuitTypeCardHtml(def, units) {
@@ -962,9 +1399,9 @@
     html += '<div class="lv-circuit-type-head" data-action="toggle-type">';
     html += '<div class="lv-circuit-type-title">';
     html += "<strong>" + escapeHtml(def.label) + "</strong>";
-    html += '<span class="lv-badge">' + escapeHtml(def.badge) + ' · ' + circuits.length + ' circuito(s) · ' + formatPower(totalPotencia) + '</span>';
+    html += '<span class="lv-badge">' + (circuits.length === 1 ? "1 circuito" : circuits.length + " circuitos") + ' · ' + formatPower(totalPotencia) + '</span>';
     html += '</div>';
-    html += '<button type="button" class="lv-toggle-type" data-action="toggle-type" aria-expanded="true" aria-label="Recolher ' + escapeHtml(def.label) + '">▲</button>';
+    html += '<button type="button" class="lv-toggle-type" data-action="toggle-type" aria-expanded="true" aria-label="Recolher ' + escapeHtml(def.label) + '">' + icon("chevron-up") + '</button>';
     html += '</div>';
     html += '<div class="lv-circuit-type-body">';
     circuits.forEach(function (c) {
@@ -992,10 +1429,10 @@
         resultBox =
           '<div class="lv-circuit-result">' +
           '<dl class="lv-kv">' +
-          "<dt>Corrente (Ib)</dt><dd>" + res.ib.toFixed(2) + ' A</dd>' +
+          "<dt>Corrente (Ib)</dt><dd>" + formatNumber(res.ib, 2) + ' A</dd>' +
           "<dt>Condutor (fase)</dt><dd>" + escapeHtml(res.texts.phase) + '</dd>' +
           "<dt>Disjuntor</dt><dd>" + res.breaker + ' A</dd>' +
-          "<dt>Queda de tensão</dt><dd>" + res.dropPct.toFixed(2) + ' %</dd>' +
+          "<dt>Queda de tensão</dt><dd>" + formatNumber(res.dropPct, 2) + ' %</dd>' +
           "<dt>Status</dt><dd class='" + (res.status.class === 'safe' ? 'is-safe' : 'is-warn') + "'>" + escapeHtml(res.status.text) + '</dd>' +
           '</dl>' +
           '<p class="lv-circuit-meta">Distância: ' + formatNumber(distancia, 1) + ' m · Metragem estimada: ' + formatNumber(metragem, 1) + ' m</p>' +
@@ -1006,8 +1443,8 @@
         resultBox = '<p class="lv-circuit-note">Informe a distância do circuito ' + def.label + ' para dimensionar.</p>';
       }
       var label = tipo === "tue"
-        ? (item.unitLabel + ' · ' + item.roomLabel + ' · ' + def.label + ' ' + c.point.id)
-        : (item.unitLabel + ' · ' + item.roomLabel);
+        ? (item.unitLabel + ' · ' + def.label + ' ' + c.point.id)
+        : item.unitLabel;
       html += '<div class="lv-room-subcard" data-dim-index="' + index + '" data-circuit-type="' + tipo + '"' + (tipo === "tue" ? ' data-point-id="' + c.point.id + '"' : '') + '>';
       html += '<div class="lv-room-subcard-head">';
       html += '<strong>' + escapeHtml(label) + '</strong>';
@@ -1016,9 +1453,9 @@
       html += '<div class="lv-room-subcard-body">';
       html += '<div class="lv-metrics">';
       if (tipo === "tue") {
-        html += '<div class="lv-metric"><label>Distância (m)</label><input type="number" inputmode="decimal" min="0" step="any" data-field="distancia" data-point-id="' + c.point.id + '" value="' + escapeHtml(String(c.point.distancia || 0)) + '" /></div>';
+        html += '<div class="lv-metric"><label>Distância (m)</label><input type="number" inputmode="decimal" min="0" step="any" data-field="distancia" data-point-id="' + c.point.id + '" aria-label="Distância (m) — ' + escapeHtml(item.unitLabel + " · " + def.label + " " + c.point.id) + '" value="' + escapeHtml(String(c.point.distancia || 0)) + '" /></div>';
       } else {
-        html += fieldHtml(tipo + ".distancia", "Distância (m)", dim.distancia);
+        html += fieldHtml(tipo + ".distancia", "Distância (m)", dim.distancia, "Distância (m) — " + item.unitLabel + " · " + def.label);
       }
       html += '</div>';
       html += '<div data-result="' + index + '-' + tipo + (tipo === "tue" ? '-' + c.point.id : '') + '">' + resultBox + '</div>';
@@ -1043,11 +1480,13 @@
   }
 
   function circuitTotalPower() {
-    var total = 0;
-    CIRCUIT_DEFS.forEach(function (def) {
-      total += num(state.dimensionamento.circuits[def.key].potencia);
-    });
-    return total;
+    return flattenUnits().reduce(function (total, item) {
+      return total + unitPower(item.unit);
+    }, 0);
+  }
+
+  function pointsUnit(n) {
+    return num(n) === 1 ? "ponto" : "pontos";
   }
 
   function renderResumo() {
@@ -1060,14 +1499,15 @@
     }
     els.resumoGrid.innerHTML =
       statHtml("Ambientes", t.ambientes) +
-      statHtml("TUG", t.tug.pontos, "pontos") +
-      statHtml("TUE", t.tue.pontos, "pontos") +
-      statHtml("Iluminação", t.iluminacao.pontos, "pontos") +
-      statHtml("Interruptores", t.interruptores, "pontos") +
+      statHtml("TUG", t.tug.pontos, pointsUnit(t.tug.pontos)) +
+      statHtml("TUE", t.tue.pontos, pointsUnit(t.tue.pontos)) +
+      statHtml("Iluminação", t.iluminacao.pontos, pointsUnit(t.iluminacao.pontos)) +
+      statHtml("Interruptores", formatNumber(t.interruptores), pointsUnit(t.interruptores)) +
       statHtml("Potência TUG", formatNumber(t.tug.potencia, 0), "W") +
       statHtml("Potência TUE", formatNumber(t.tue.potencia, 0), "W") +
       statHtml("Potência Iluminação", formatNumber(t.iluminacao.potencia, 0), "W") +
       statHtml("Potência total", formatNumber(t.potencia, 0), "W");
+    applyStagger(els.resumoGrid, 6);
 
     var units = flattenUnits();
     var blocks = '';
@@ -1089,7 +1529,7 @@
                 "<dt>Distância</dt><dd>" + formatNumber(distancia, 1) + " m</dd>" +
                 (res && res.ok ? circuitKvHtml(res) : "<dt>Status</dt><dd>Não dimensionado</dd>") +
               "</dl>";
-            blocks += blockHtml(item.unitLabel + " · " + item.roomLabel + " · " + def.label + " " + p.id, body);
+            blocks += blockHtml(item.unitLabel + " · " + def.label + " " + p.id, body);
           });
         } else {
 
@@ -1104,22 +1544,22 @@
               "<dt>Distância</dt><dd>" + formatNumber(distancia, 1) + " m</dd>" +
               (res && res.ok ? circuitKvHtml(res) : "<dt>Status</dt><dd>Não dimensionado</dd>") +
             "</dl>";
-          blocks += blockHtml(item.unitLabel + " · " + item.roomLabel + " · " + def.label, body);
+          blocks += blockHtml(item.unitLabel + " · " + def.label, body);
         }
       });
     });
     if (!blocks) blocks = '<p class="lv-session-note">Nenhum ambiente com dimensionamento.</p>';
 
-    var geralIb = totalDesignCurrent();
-    var geralCorrente = generalBreakerCurrent();
+    var geral = generalBreakerSelection();
     blocks += blockHtml("Disjuntor geral (fator de diversidade 0,7)",
       '<dl class="lv-kv">' +
-        "<dt>Soma Ib de todos os circuitos</dt><dd>" + geralIb.toFixed(2) + " A</dd>" +
-        "<dt>× 0,7 (diversidade)</dt><dd>" + geralCorrente.toFixed(2) + " A</dd>" +
-        "<dt>Disjuntor geral sugerido</dt><dd class='is-safe'>" + Math.ceil(geralCorrente) + " A</dd>" +
+        "<dt>Soma Ib de todos os circuitos</dt><dd>" + formatNumber(geral.somaIb, 2) + " A</dd>" +
+        "<dt>× 0,7 (diversidade)</dt><dd>" + formatNumber(geral.correnteAjustada, 2) + " A</dd>" +
+        "<dt>Disjuntor geral sugerido</dt><dd class='is-safe'>" + generalBreakerText(geral) + "</dd>" +
       "</dl>");
 
     els.circuitosResumoRoot.innerHTML = blocks;
+    applyStagger(els.circuitosResumoRoot, 6);
   }
 
   function statHtml(label, value, unit) {
@@ -1134,6 +1574,8 @@
   }
 
   function renderFinal() {
+    // volta à etapa 5 sempre com feedback limpo (evita "PDF gerado" de dados antigos)
+    resetPdfFeedback();
     var t = computeTotals();
     var units = flattenUnits();
 
@@ -1188,7 +1630,7 @@
           "<tr>" +
             "<td>" + escapeHtml(item.unitLabel) + "</td>" +
             "<td>Interruptores</td>" +
-            "<td>" + formatNumber(u.interruptores) + " ponto(s)</td>" +
+            "<td>" + formatNumber(u.interruptores) + (num(u.interruptores) === 1 ? " ponto" : " pontos") + "</td>" +
             "<td>—</td>" +
           "</tr>";
       }
@@ -1229,7 +1671,7 @@
                     "<dt>Metragem estimada</dt><dd>" + formatNumber(estimatedMetragem(res, distancia), 1) + " m</dd>"
                   : "<dt>Status</dt><dd>Não dimensionado</dd>") +
               "</dl>";
-            circuitBlocks += blockHtml(item.unitLabel + " · " + item.roomLabel + " · " + def.label + " " + p.id, body);
+            circuitBlocks += blockHtml(item.unitLabel + " · " + def.label + " " + p.id, body);
           });
         } else {
           var dim = u.dimensionamento[tipo];
@@ -1246,19 +1688,18 @@
                   "<dt>Metragem estimada</dt><dd>" + formatNumber(estimatedMetragem(res, distancia), 1) + " m</dd>"
                 : "<dt>Status</dt><dd>Não dimensionado</dd>") +
             "</dl>";
-          circuitBlocks += blockHtml(item.unitLabel + " · " + item.roomLabel + " · " + def.label, body);
+          circuitBlocks += blockHtml(item.unitLabel + " · " + def.label, body);
         }
       });
     });
     if (!circuitBlocks) circuitBlocks = '<p class="lv-session-note">Nenhum ambiente com dimensionamento.</p>';
 
-    var geralIb = totalDesignCurrent();
-    var geralCorrente = generalBreakerCurrent();
+    var geral = generalBreakerSelection();
     var geralBlock = blockHtml("Disjuntor geral (fator de diversidade 0,7)",
       '<dl class="lv-kv">' +
-        "<dt>Soma Ib dos ambientes</dt><dd>" + geralIb.toFixed(2) + " A</dd>" +
-        "<dt>× 0,7</dt><dd>" + geralCorrente.toFixed(2) + " A</dd>" +
-        "<dt>Disjuntor geral sugerido</dt><dd class='is-safe'>" + Math.ceil(geralCorrente) + " A</dd>" +
+        "<dt>Soma Ib dos ambientes</dt><dd>" + formatNumber(geral.somaIb, 2) + " A</dd>" +
+        "<dt>× 0,7</dt><dd>" + formatNumber(geral.correnteAjustada, 2) + " A</dd>" +
+        "<dt>Disjuntor geral sugerido</dt><dd class='is-safe'>" + generalBreakerText(geral) + "</dd>" +
       "</dl>");
 
     els.finalRoot.innerHTML =
@@ -1298,9 +1739,9 @@
       blockHtml("Resumo geral",
         '<dl class="lv-kv">' +
           "<dt>Total de ambientes</dt><dd>" + formatNumber(t.ambientes) + "</dd>" +
-          "<dt>TUG</dt><dd>" + formatNumber(t.tug.pontos) + " pontos · " + formatPower(t.tug.potencia) + "</dd>" +
-          "<dt>TUE</dt><dd>" + formatNumber(t.tue.pontos) + " pontos · " + formatPower(t.tue.potencia) + "</dd>" +
-          "<dt>Pontos de iluminação</dt><dd>" + formatNumber(t.iluminacao.pontos) + " pontos · " + formatPower(t.iluminacao.potencia) + "</dd>" +
+          "<dt>TUG</dt><dd>" + formatNumber(t.tug.pontos) + " " + pointsUnit(t.tug.pontos) + " · " + formatPower(t.tug.potencia) + "</dd>" +
+          "<dt>TUE</dt><dd>" + formatNumber(t.tue.pontos) + " " + pointsUnit(t.tue.pontos) + " · " + formatPower(t.tue.potencia) + "</dd>" +
+          "<dt>Pontos de iluminação</dt><dd>" + formatNumber(t.iluminacao.pontos) + " " + pointsUnit(t.iluminacao.pontos) + " · " + formatPower(t.iluminacao.potencia) + "</dd>" +
           "<dt>Interruptores</dt><dd>" + formatNumber(t.interruptores) + "</dd>" +
           "<dt>Potência estimada (ambientes)</dt><dd>" + formatPower(t.potencia) + "</dd>" +
           "<dt>Potência dos circuitos</dt><dd>" + formatPower(circuitTotalPower()) + "</dd>" +
@@ -1310,6 +1751,7 @@
         "</dl>"
       );
 
+    if (els.finalRoot) applyStagger(els.finalRoot, 6);
     syncDocChoice();
   }
 
@@ -1331,6 +1773,7 @@
       btn.classList.toggle("is-active", active);
       btn.setAttribute("aria-checked", active ? "true" : "false");
     });
+    if (window.DimenVoltSyncSeg) window.DimenVoltSyncSeg(els.docChoice.querySelector(".lv-doc-options"));
     if (state.docType === "materials") {
       renderMaterialsPreview();
     } else {
@@ -1351,40 +1794,34 @@
     hideHint(els.materialsHint);
     ensureMaterialsList()
       .then(function (list) {
+        if (state.docType !== "materials") return;
         container.innerHTML = materialsPreviewHtml(list);
       })
       .catch(function (err) {
         console.error(err);
+        if (state.docType !== "materials") return;
         container.hidden = true;
         showHint(els.materialsHint);
       });
   }
 
+  // A lista é sempre reconstruída a partir do estado atual (o catálogo JSON é o único cache).
   function ensureMaterialsList() {
-    if (materialsState.list) return Promise.resolve(materialsState.list);
-    if (materialsState.error) return Promise.reject(materialsState.error);
-    if (materialsState.pending) return materialsState.pending;
-    var payload = {
-      totals: computeTotals(),
-      units: flattenUnits()
-    };
-    materialsState.pending = Promise.resolve()
-      .then(function () {
-        if (!window.DimenVoltMaterials) {
-          throw new Error("Serviço de materiais indisponível.");
-        }
-        return window.DimenVoltMaterials.load();
+    if (!window.DimenVoltMaterials) {
+      return Promise.reject(new Error("Serviço de materiais indisponível."));
+    }
+    return window.DimenVoltMaterials.load()
+      .catch(function () {
+        throw new Error("Não foi possível carregar o catálogo de materiais. Verifique a conexão e tente novamente.");
       })
       .then(function () {
-        var list = window.DimenVoltMaterials.buildMaterialsList(payload);
+        var list = window.DimenVoltMaterials.buildMaterialsList({
+          totals: computeTotals(),
+          units: flattenUnits()
+        });
         materialsState.list = list;
         return list;
-      })
-      .catch(function (err) {
-        materialsState.error = err;
-        throw err;
       });
-    return materialsState.pending;
   }
 
   function materialsPreviewHtml(list) {
@@ -1392,7 +1829,7 @@
       return '<p class="lv-session-note">Nenhum material identificado para este levantamento.</p>';
     }
 
-    var groups = list.categories.map(function (cat) {
+    var groups = list.categories.map(function (cat, groupIndex) {
       var rows = cat.items.map(function (item) {
         return (
           '<div class="lv-mat-item' + (item.estimated ? " is-estimated" : "") + '">' +
@@ -1407,7 +1844,7 @@
         );
       }).join("");
       return (
-        '<section class="lv-mat-group">' +
+        '<section class="lv-mat-group" style="--i:' + Math.min(groupIndex, 6) + '">' +
           '<header>' +
             "<span>" + escapeHtml(cat.name) + "</span>" +
             "<b>" + formatNumber(cat.items.length) + "</b>" +
@@ -1433,9 +1870,34 @@
     );
   }
 
+  var pdfReqSeq = 0;
+
+  function resetPdfFeedback() {
+    pdfReqSeq++;
+    if (els.pdfStatus) {
+      els.pdfStatus.classList.remove("is-ok", "is-error");
+      els.pdfStatus.textContent = "";
+    }
+    if (els.btnPdf) {
+      els.btnPdf.classList.remove("is-ok", "is-loading");
+      els.btnPdf.disabled = false;
+      els.btnPdf.setAttribute("aria-busy", "false");
+      var label = els.btnPdf.querySelector(".lv-btn-label");
+      var tag = els.btnPdf.querySelector("[data-pdf-tag]");
+      if (label) label.textContent = "Finalizar levantamento";
+      if (tag) tag.textContent = "PDF";
+    }
+  }
+
   function selectDoc(type) {
     if (type !== "survey" && type !== "materials") return;
+    if (state.docType === type) {
+      // clicar na opção já ativa de materiais tenta carregar de novo (ex.: após falha de rede)
+      if (type === "materials") renderMaterialsPreview();
+      return;
+    }
     state.docType = type;
+    resetPdfFeedback();
     syncDocChoice();
   }
 
@@ -1445,24 +1907,100 @@
     return state.rooms.find(function (r) { return r.id === id; });
   }
 
+  // Renderiza só o ambiente alterado (mantém o resto da lista estável e permite
+  // a animação do toggle/corpo acontecer no elemento recém-criado).
+  function rerenderRoom(room, enterSelector) {
+    var current = els.ambientesRoot.querySelector('.lv-room[data-room="' + room.id + '"]');
+    if (!current) {
+      renderAmbientes();
+      return;
+    }
+    // preserva o foco no controle equivalente depois do re-render
+    var active = document.activeElement;
+    var keepSelector = null;
+    if (active && current.contains(active)) {
+      var action = active.getAttribute("data-action");
+      if (action) {
+        keepSelector = '[data-action="' + action + '"]';
+        if (active.hasAttribute("data-pt")) keepSelector += '[data-pt="' + active.getAttribute("data-pt") + '"]';
+        if (active.closest("[data-unit]")) {
+          keepSelector = '[data-unit="' + active.closest("[data-unit]").getAttribute("data-unit") + '"] ' + keepSelector;
+        }
+      } else if (active.matches && active.matches("input[data-field]")) {
+        var f = active.getAttribute("data-field");
+        keepSelector = active.hasAttribute("data-idx")
+          ? 'input[data-field="' + f + '"][data-idx="' + active.getAttribute("data-idx") + '"]'
+          : 'input[data-field="' + f + '"]';
+      }
+    }
+    var oldToggle = current.querySelector('[data-action="toggle"]');
+    var holder = document.createElement("div");
+    holder.innerHTML = roomHtml(room);
+    var next = holder.firstElementChild;
+    if (!next) {
+      renderAmbientes();
+      return;
+    }
+    var newToggle = oldToggle ? next.querySelector('[data-action="toggle"]') : null;
+    current.replaceWith(next);
+    // mantém o nó do toggle (já no documento) para o knob transitar nos dois sentidos
+    if (oldToggle && newToggle) {
+      newToggle.replaceWith(oldToggle);
+      void oldToggle.offsetWidth;
+      oldToggle.classList.toggle("is-on", room.enabled);
+      oldToggle.setAttribute("aria-pressed", room.enabled ? "true" : "false");
+      oldToggle.setAttribute("aria-label", (room.enabled ? "Desativar " : "Ativar ") + room.label);
+    }
+    if (enterSelector) {
+      var nodes = next.querySelectorAll(enterSelector);
+      if (nodes.length) playEnter(nodes[nodes.length - 1]);
+    }
+    if (keepSelector) {
+      var again = next.querySelector(keepSelector);
+      if (again && !again.disabled) {
+        again.focus({ preventScroll: true });
+      } else if (again) {
+        // controle atingiu o limite e ficou desabilitado: foca o irmão habilitado ou o título da sala
+        var control = again.closest(".lv-qty-control");
+        var sibling = control ? control.querySelector("button:not([disabled])") : null;
+        if (sibling) {
+          sibling.focus({ preventScroll: true });
+        } else {
+          var fallback = next.querySelector(".lv-room-title strong");
+          if (fallback) {
+            fallback.setAttribute("tabindex", "-1");
+            fallback.focus({ preventScroll: true });
+          }
+        }
+      }
+    }
+  }
+
   els.ambientesRoot.addEventListener("click", function (e) {
     var btn = e.target.closest("[data-action]");
-    if (!btn) return;
+    if (!btn || btn.disabled) return;
     var article = btn.closest("[data-room]");
     if (!article) return;
     var room = findRoom(article.getAttribute("data-room"));
     if (!room) return;
     var action = btn.getAttribute("data-action");
     if (action === "toggle") {
+      haptic("medium");
       setRoomEnabled(room, !room.enabled);
-      renderAmbientes();
+      rerenderRoom(room, room.enabled ? ".lv-room-body" : null);
+      scheduleDraftSave();
     } else if (action === "qty-inc") {
+      haptic("selection");
       syncRoomCount(room, room.count + 1);
-      renderAmbientes();
+      rerenderRoom(room, ".lv-unit");
+      scheduleDraftSave();
     } else if (action === "qty-dec") {
+      haptic("selection");
       syncRoomCount(room, room.count - 1);
-      renderAmbientes();
+      rerenderRoom(room);
+      scheduleDraftSave();
     } else if (action === "pt-inc" || action === "pt-dec") {
+      haptic("selection");
       var unitEl = btn.closest("[data-unit]");
       var index = unitEl ? parseInt(unitEl.getAttribute("data-unit"), 10) : -1;
       var type = btn.getAttribute("data-pt");
@@ -1470,7 +2008,8 @@
       if (!unit || !type || !POINT_DEFS[type]) return;
       var delta = action === "pt-inc" ? 1 : -1;
       syncPointCount(unit, type, unit[type].length + delta);
-      renderAmbientes();
+      rerenderRoom(room, action === "pt-inc" ? '[data-point="' + type + '"] .lv-pt-input' : null);
+      scheduleDraftSave();
     }
   });
 
@@ -1488,42 +2027,73 @@
     if (field === "tug.potencia" || field === "tue.potencia" || field === "iluminacao.potencia") {
       var type = field.split(".")[0];
       setPointPower(unit, type, parseInt(input.getAttribute("data-idx"), 10), input.value);
-      refreshUnitTotals(article, unit);
+      // o elemento da unidade (não o artigo da sala): com 2+ unidades os totais são por unidade
+      refreshUnitTotals(unitEl, unit);
+    } else if (field === "interruptores") {
+      unit[field] = clampInt(input.value, 0, 100000);
     } else {
-      unit[field] = num(input.value);
+      // valores negativos são tratados como 0 (o campo é normalizado no blur)
+      unit[field] = Math.max(0, num(input.value));
+    }
+    scheduleDraftSave();
+  });
+
+  els.ambientesRoot.addEventListener("change", function (e) {
+    var input = e.target.closest("input[data-field]");
+    if (!input) return;
+    if (input.getAttribute("data-field") === "interruptores") {
+      input.value = String(clampInt(input.value, 0, 100000));
+    } else if (num(input.value) < 0) {
+      input.value = "0";
     }
   });
 
-  function refreshUnitTotals(article, unit) {
-    var groupPower = article.querySelector('[data-live="tug-power"]');
-    var tuePower = article.querySelector('[data-live="tue-power"]');
-    var illPower = article.querySelector('[data-live="iluminacao-power"]');
-    var unitTug = article.querySelector('[data-live="unit-tug"]');
-    var unitTue = article.querySelector('[data-live="unit-tue"]');
-    var unitIll = article.querySelector('[data-live="unit-ill"]');
-    var unitTotal = article.querySelector('[data-live="unit-total"]');
-    if (groupPower) groupPower.textContent = formatPower(unitTugPower(unit));
-    if (tuePower) tuePower.textContent = formatPower(unitTuePower(unit));
-    if (illPower) illPower.textContent = formatPower(unitIluminacaoPower(unit));
-    if (unitTug) unitTug.textContent = unitTugCount(unit) + " pt · " + formatPower(unitTugPower(unit));
-    if (unitTue) unitTue.textContent = unitTueCount(unit) + " pt · " + formatPower(unitTuePower(unit));
-    if (unitIll) unitIll.textContent = unitIluminacaoCount(unit) + " pt · " + formatPower(unitIluminacaoPower(unit));
-    if (unitTotal) unitTotal.textContent = formatPower(unitPower(unit));
+  function refreshUnitTotals(unitEl, unit) {
+    setLive(unitEl.querySelector('[data-live="tug-power"]'), formatPower(unitTugPower(unit)));
+    setLive(unitEl.querySelector('[data-live="tue-power"]'), formatPower(unitTuePower(unit)));
+    setLive(unitEl.querySelector('[data-live="iluminacao-power"]'), formatPower(unitIluminacaoPower(unit)));
+    setLive(unitEl.querySelector('[data-live="unit-tug"]'), unitTugCount(unit) + " pt · " + formatPower(unitTugPower(unit)));
+    setLive(unitEl.querySelector('[data-live="unit-tue"]'), unitTueCount(unit) + " pt · " + formatPower(unitTuePower(unit)));
+    setLive(unitEl.querySelector('[data-live="unit-ill"]'), unitIluminacaoCount(unit) + " pt · " + formatPower(unitIluminacaoPower(unit)));
+    setLive(unitEl.querySelector('[data-live="unit-total"]'), formatPower(unitPower(unit)));
   }
 
   els.dimensionamentoRoot.addEventListener("click", function (e) {
-    var btn = e.target.closest("[data-action='toggle-type']");
-    if (!btn) return;
-    var card = btn.closest(".lv-circuit-type-card");
+    var hit = e.target.closest("[data-action='toggle-type']");
+    if (!hit) return;
+    haptic("light");
+    var card = hit.closest(".lv-circuit-type-card");
     if (!card) return;
     var body = card.querySelector(".lv-circuit-type-body");
-    if (!body) return;
+    var toggle = card.querySelector(".lv-toggle-type");
+    if (!body || !toggle) return;
     var expanded = !body.hidden;
-    body.hidden = expanded;
-    btn.setAttribute("aria-expanded", expanded ? "false" : "true");
-    btn.textContent = expanded ? "▼" : "▲";
-    btn.setAttribute("aria-label", expanded ? "Expandir " + card.querySelector("strong").textContent : "Recolher " + card.querySelector("strong").textContent);
+    toggle.setAttribute("aria-expanded", expanded ? "false" : "true");
+    toggle.classList.toggle("is-collapsed", expanded);
+    var nameEl = card.querySelector(".lv-circuit-type-title strong");
+    var name = nameEl ? nameEl.textContent : "";
+    toggle.setAttribute("aria-label", (expanded ? "Expandir " : "Recolher ") + name);
     card.classList.toggle("is-expanded", !expanded);
+    body.classList.remove("is-collapsing", "is-expanding");
+    if (motionReduced()) {
+      body.hidden = expanded;
+      return;
+    }
+    if (expanded) {
+      body.classList.add("is-collapsing");
+      window.setTimeout(function () {
+        if (!body.classList.contains("is-collapsing")) return;
+        body.classList.remove("is-collapsing");
+        body.hidden = true;
+      }, 120);
+    } else {
+      body.hidden = false;
+      void body.offsetWidth;
+      body.classList.add("is-expanding");
+      window.setTimeout(function () {
+        body.classList.remove("is-expanding");
+      }, 200);
+    }
   });
 
   els.dimensionamentoRoot.addEventListener("input", function (e) {
@@ -1539,26 +2109,36 @@
     if (!item) return;
     var pointId = input.getAttribute("data-point-id");
     var res;
+    var distancia = Math.max(0, num(input.value));
     if (pointId) {
 
       var point = (item.unit.tue || []).find(function (p) { return num(p.id) === num(pointId); });
       if (!point) return;
       ensureTueDim(point);
-      point.distancia = num(input.value);
+      point.distancia = distancia;
       res = dimensionUnit(item.unit, tipo, pointId);
     } else {
 
-      var parts = field.split(".");
-      if (parts.length === 2) {
-        item.unit.dimensionamento[tipo].distancia = num(input.value);
-      } else {
-        item.unit.dimensionamento[tipo].distancia = num(input.value);
-      }
+      item.unit.dimensionamento[tipo].distancia = distancia;
       res = dimensionUnit(item.unit, tipo);
     }
     var resultKey = index + '-' + tipo + (pointId ? '-' + pointId : '');
     var box = subCard.querySelector('[data-result="' + resultKey + '"]');
-    if (box) box.innerHTML = circuitResultHtmlForUnit(item.unit, tipo, res, pointId);
+    if (box) {
+      var hadResult = !!box.querySelector(".lv-circuit-result");
+      box.innerHTML = circuitResultHtmlForUnit(item.unit, tipo, res, pointId);
+      if (!hadResult) {
+        playEnter(box.querySelector(".lv-circuit-result"));
+        if (box.querySelector(".lv-circuit-result")) haptic("selection");
+      }
+      if (box.querySelector(".lv-circuit-result")) hideHint(els.dimensionamentoHint);
+    }
+    scheduleDraftSave();
+  });
+
+  els.dimensionamentoRoot.addEventListener("change", function (e) {
+    var input = e.target.closest("input[data-field]");
+    if (input && num(input.value) < 0) input.value = "0";
   });
 
   function circuitResultHtmlForUnit(u, tipo, res, pointId) {
@@ -1587,10 +2167,10 @@
       return (
         '<div class="lv-circuit-result">' +
         '<dl class="lv-kv">' +
-        "<dt>Corrente (Ib)</dt><dd>" + res.ib.toFixed(2) + ' A</dd>' +
+        "<dt>Corrente (Ib)</dt><dd>" + formatNumber(res.ib, 2) + ' A</dd>' +
         "<dt>Condutor (fase)</dt><dd>" + escapeHtml(res.texts.phase) + '</dd>' +
         "<dt>Disjuntor</dt><dd>" + res.breaker + ' A</dd>' +
-        "<dt>Queda de tensão</dt><dd>" + res.dropPct.toFixed(2) + ' %</dd>' +
+        "<dt>Queda de tensão</dt><dd>" + formatNumber(res.dropPct, 2) + ' %</dd>' +
         "<dt>Status</dt><dd class='" + (res.status.class === 'safe' ? 'is-safe' : 'is-warn') + "'>" + escapeHtml(res.status.text) + '</dd>' +
         '</dl>' +
         '<p class="lv-circuit-meta">Distância: ' + formatNumber(distancia, 1) + ' m · Metragem estimada: ' + formatNumber(metragem, 1) + ' m</p>' +
@@ -1607,8 +2187,23 @@
     var btn = e.target.closest("[data-action]");
     if (!btn) return;
     if (btn.getAttribute("data-action") === "toggle-dims") {
+      haptic("medium");
       state.dimensionamento.dimsEnabled = !state.dimensionamento.dimsEnabled;
-      els.advancedRoot.innerHTML = advancedOptionsHtml();
+      var on = state.dimensionamento.dimsEnabled;
+      btn.classList.toggle("is-on", on);
+      btn.setAttribute("aria-pressed", on ? "true" : "false");
+      btn.setAttribute("aria-label", (on ? "Desativar" : "Ativar") + " dimensões dos ambientes");
+      var root = document.getElementById("dimensoesRoot");
+      if (!root) return;
+      if (on) {
+        root.hidden = false;
+        root.innerHTML = dimensoesHtml();
+        playEnter(root.querySelector(".lv-dim-card"));
+      } else {
+        root.hidden = true;
+        root.innerHTML = "";
+      }
+      scheduleDraftSave();
     }
   });
 
@@ -1621,30 +2216,43 @@
     var items = flattenUnits();
     var item = items[index];
     if (!item) return;
-    item.unit[input.getAttribute("data-field")] = num(input.value);
+    item.unit[input.getAttribute("data-field")] = Math.max(0, num(input.value));
     var areaEl = article.querySelector('[data-live="area"]');
     var periEl = article.querySelector('[data-live="perimetro"]');
     if (areaEl) areaEl.textContent = formatNumber(unitArea(item.unit), 2) + " m²";
     if (periEl) periEl.textContent = formatNumber(unitPerimeter(item.unit), 2) + " m";
+    scheduleDraftSave();
+  });
+
+  els.advancedRoot.addEventListener("change", function (e) {
+    var input = e.target.closest("input[data-field]");
+    if (input && num(input.value) < 0) input.value = "0";
   });
 
   document.querySelectorAll(".lv-seg").forEach(function (group) {
     group.addEventListener("click", function (e) {
       var btn = e.target.closest(".lv-seg-btn");
       if (!btn) return;
+      haptic("selection");
       group.querySelectorAll(".lv-seg-btn").forEach(function (b) {
-        b.classList.toggle("is-active", b === btn);
+        var active = b === btn;
+        b.classList.toggle("is-active", active);
+        b.setAttribute("aria-checked", active ? "true" : "false");
       });
       var key = group.getAttribute("data-group");
       state.obra[key] = btn.getAttribute("data-value");
+      if (window.DimenVoltSyncSeg) window.DimenVoltSyncSeg(group);
       positionSegPill(group);
+      scheduleDraftSave();
     });
   });
 
   els.docChoice.addEventListener("click", function (e) {
     var btn = e.target.closest(".lv-doc-option");
     if (!btn) return;
+    haptic("selection");
     selectDoc(btn.getAttribute("data-doc"));
+    scheduleDraftSave();
   });
 
   function positionSegPill(group) {
@@ -1672,9 +2280,19 @@
     });
   }
 
-  window.addEventListener("resize", positionSegPills);
+  var segResizeRaf = 0;
+  window.addEventListener("resize", function () {
+    if (segResizeRaf) return;
+    segResizeRaf = window.requestAnimationFrame(function () {
+      segResizeRaf = 0;
+      positionSegPills();
+    });
+  });
 
   document.getElementById("btnStart").addEventListener("click", function () {
+    if (draftSaver) draftSaver.arm();
+    draftNoticeVisible = false;
+    updateDraftUi();
     goToStep(1);
   });
 
@@ -1690,16 +2308,13 @@
     state.cliente.nome = els.clienteNome.value;
     hideHint(els.clienteHint);
     els.clienteNome.classList.remove("is-invalid");
+    els.clienteNome.removeAttribute("aria-invalid");
+    scheduleDraftSave();
   });
 
   document.getElementById("formObra").addEventListener("submit", function (e) {
     e.preventDefault();
     tryNext();
-  });
-
-  document.addEventListener("mouseup", function (e) {
-    var btn = e.target.closest("button");
-    if (btn && document.activeElement === btn) btn.blur();
   });
 
 
@@ -1731,6 +2346,7 @@
               var distancia = num(p.distancia);
               circuitos.push({
                 tipo: tipo,
+                badge: def.badge,
                 label: def.label,
                 ponto: p.id,
                 potencia: potencia,
@@ -1756,6 +2372,7 @@
             if (potencia <= 0) return;
             circuitos.push({
               tipo: tipo,
+              badge: def.badge,
               label: def.label,
               potencia: potencia,
               distancia: distancia,
@@ -1805,34 +2422,33 @@
         perimetro: totals.perimetro
       },
       dimensoesAtivadas: state.dimensionamento.dimsEnabled,
-      disjuntorGeral: {
-        somaIb: totalDesignCurrent(),
-        fator: 0.7,
-        correnteAjustada: generalBreakerCurrent(),
-        disjuntorSugerido: Math.ceil(generalBreakerCurrent())
-      },
+      disjuntorGeral: generalBreakerSelection(),
       circuits: CIRCUIT_DEFS.map(function (def) {
-        var c = state.dimensionamento.circuits[def.key];
-        var p = {
-          key: def.key,
+        var key = def.key;
+        var potencia = 0;
+        var distancia = 0;
+        flattenUnits().forEach(function (item) {
+          var u = item.unit;
+          if (key === "tue") {
+            (u.tue || []).forEach(function (p) {
+              ensureTueDim(p);
+              if (num(p.potencia) > 0) {
+                potencia += num(p.potencia);
+                distancia = Math.max(distancia, num(p.distancia));
+              }
+            });
+          } else if (unitPointPower(u, key) > 0) {
+            potencia += unitPointPower(u, key);
+            distancia = Math.max(distancia, num(u.dimensionamento[key].distancia));
+          }
+        });
+        return {
+          key: key,
           label: def.label,
           badge: def.badge,
-          potencia: num(c.potencia),
-          distancia: num(c.distancia)
+          potencia: potencia,
+          distancia: distancia
         };
-        if (c.result && c.result.ok) {
-          var condutores = conductorCountFor(c.result);
-          p.resultado = {
-            corrente: c.result.ib,
-            disjuntor: c.result.breaker,
-            secao: c.result.section,
-            quedaTensao: c.result.dropPct,
-            status: c.result.status.text,
-            condutores: condutores,
-            metragem: Math.round(condutores * num(c.distancia) * 10) / 10
-          };
-        }
-        return p;
       })
     };
 
@@ -1865,13 +2481,22 @@
     return Promise.resolve()
       .then(function () {
         if (!includeMaterials) return;
-        return ensureMaterialsList();
+        return ensureMaterialsList().then(function (list) {
+          hideHint(els.materialsHint);
+          if (els.materialsPreview && els.materialsPreview.hidden) {
+            els.materialsPreview.hidden = false;
+            els.materialsPreview.innerHTML = materialsPreviewHtml(list);
+          }
+        });
       })
       .then(function () {
         var payload = buildPdfPayload();
-        var safeName = (state.cliente.nome || "levantamento")
+        var safeName = String(state.cliente.nome || "levantamento")
+          .normalize("NFD")
+          .replace(/[\u0300-\u036f]/g, "")
           .replace(/[^\w\-]+/g, "_")
-          .slice(0, 40);
+          .replace(/^_+|_+$/g, "")
+          .slice(0, 40) || "levantamento";
         var suffix = includeMaterials ? "-Materiais" : "";
         return window.DimenVoltReport.download(
           "/api/report/levantamento",
@@ -1882,34 +2507,52 @@
   }
 
   els.btnPdf.addEventListener("click", function () {
+    haptic("heavy");
+    var reqId = ++pdfReqSeq;
     els.btnPdf.disabled = true;
     els.btnPdf.classList.add("is-loading");
     els.btnPdf.classList.remove("is-ok");
-    var btnPdfLabel = els.btnPdf.querySelector("b");
-    btnPdfLabel.textContent = "↓ PDF";
+    var btnPdfLabel = els.btnPdf.querySelector(".lv-btn-label");
+    var btnPdfTag = els.btnPdf.querySelector("[data-pdf-tag]");
+    if (btnPdfLabel) btnPdfLabel.textContent = "Gerando PDF…";
     els.pdfStatus.classList.remove("is-ok", "is-error");
     els.pdfStatus.textContent =
       state.docType === "materials"
         ? "Gerando relatório com materiais…"
         : "Gerando relatório…";
     generatePdf()
-      .then(function () {
+      .then(function (res) {
+        if (reqId !== pdfReqSeq) return;
+        haptic("success");
         els.pdfStatus.classList.add("is-ok");
+        if (res && res.fallback) {
+          els.pdfStatus.textContent = "Janela de impressão aberta — salve como PDF.";
+          if (btnPdfLabel) btnPdfLabel.textContent = "Finalizar levantamento";
+          if (btnPdfTag) btnPdfTag.textContent = "PDF";
+          return;
+        }
         els.pdfStatus.textContent = "PDF gerado com sucesso.";
         els.btnPdf.classList.add("is-ok");
-        btnPdfLabel.textContent = "✓ PDF";
+        if (btnPdfLabel) btnPdfLabel.textContent = "Levantamento concluído";
+        if (btnPdfTag) btnPdfTag.textContent = "Pronto";
       })
       .catch(function (err) {
+        if (reqId !== pdfReqSeq) return;
+        haptic("error");
         console.error(err);
         els.pdfStatus.classList.add("is-error");
         els.pdfStatus.textContent =
           (err && err.message) || "Falha ao gerar o PDF.";
+        if (btnPdfLabel) btnPdfLabel.textContent = "Finalizar levantamento";
+        if (btnPdfTag) btnPdfTag.textContent = "PDF";
       })
       .finally(function () {
+        if (reqId !== pdfReqSeq) return;
         els.btnPdf.disabled = false;
         els.btnPdf.classList.remove("is-loading");
       });
   });
 
   updateProgress(0);
+  initDraft();
 })();

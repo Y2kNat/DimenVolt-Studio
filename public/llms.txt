@@ -1,0 +1,54 @@
+# DimenVolt Studio
+
+> Plataforma web de engenharia elétrica para levantamento de instalações, dimensionamento de condutores e quadros de distribuição conforme a NBR 5410, com emissão de memoriais técnicos em PDF. Todo o cálculo roda no navegador; o servidor apenas gera os PDFs.
+
+Base URL: https://dimenvolt-studio.vercel.app/
+
+Última revisão: 2026-12-23.
+
+### Fatos-chave
+
+- Público: instaladores elétricos, projetistas e engenheiros que precisam dimensionar circuitos de baixa tensão e entregar documento técnico.
+- Critérios de cálculo: corrente de projeto Ib = P / (V · cos φ) (ou P / (√3 · V · cos φ) em trifásico); fatores de correção de temperatura, agrupamento e condutores carregados; seção mínima por tipo de circuito (iluminação 1,5 mm², TUG 2,5 mm², TUE 4 mm²); coordenação Ib ≤ In ≤ Iz com disjuntores curva C de 6 A a 250 A; queda de tensão máxima padrão de 4%.
+- Funciona offline no navegador: as bases técnicas são JSONs públicos em /data/.
+- Também existe um app Android offline-first (Capacitor), sem relação com o deploy web.
+- A interface tem tema claro e escuro, seletor próprio de opções e feedback tátil no app Android.
+
+## Módulos (páginas)
+
+- [Calculadora NBR 5410](https://dimenvolt-studio.vercel.app/calculadora): dimensiona cabo, disjuntor, neutro e PE a partir de tensão, potência, comprimento, tipo de ligação/circuito, método de instalação, material, ambiente, agrupamento, condutores carregados, margem de segurança, limite de queda e fator de potência. Exibe Ib, Iz, queda em V e %, fatores de correção, margem térmica, justificativa técnica e gera o memorial de dimensionamento em PDF.
+- [Levantamento Elétrico](https://dimenvolt-studio.vercel.app/levantamento): fluxo guiado em 5 etapas para cadastrar cliente, ambientes (13 tipos de cômodo, TUG, TUE, iluminação, interruptores, dimensões), dimensionar cada circuito por ambiente, revisar totais e gerar o PDF do levantamento, opcionalmente com lista de materiais.
+- [Quadro de Distribuição](https://dimenvolt-studio.vercel.app/quadro): cadastro de circuitos (identificação, descrição, tipo, potência, corrente, disjuntor e fase L1/L2/L3/N-A) com estimativa automática de corrente, resumo de potência/corrente, balanceamento de cargas por fase (critério 1,5 : 1) e geração do PDF do quadro.
+- [Documentos técnicos NBR 5410](https://dimenvolt-studio.vercel.app/documents/DimenVolt-Documentos-Tecnicos.pdf): PDF de referência com as tabelas técnicas usadas pela plataforma (ampacidade, fatores de correção, disjuntores, neutro, PE, seções mínimas, materiais e motores).
+
+## API de PDF
+
+Todas as rotas aceitam POST com JSON e respondem `application/pdf` (ou 400 com `{ "error": "..." }` para payload inválido). Existem também em função serverless na Vercel.
+
+- [POST /api/report/pdf](https://dimenvolt-studio.vercel.app/api/report/pdf): memorial de dimensionamento da calculadora (campos `inputs` e `results`).
+- [POST /api/report/levantamento](https://dimenvolt-studio.vercel.app/api/report/levantamento): relatório do levantamento elétrico (cliente, obra, ambientes/unidades com pontos e circuitos dimensionados, totais, disjuntor geral e lista de materiais opcional).
+- [POST /api/report/quadro](https://dimenvolt-studio.vercel.app/api/report/quadro): relatório do quadro de distribuição (identificação, tensão, sistema, circuitos, totais e balanceamento).
+
+## Bases de dados técnicas
+
+Arquivos JSON públicos servidos na raiz, usados tanto pelo navegador quanto pelo gerador de PDF:
+
+- [ampacity.json](https://dimenvolt-studio.vercel.app/data/ampacity.json): capacidade de condução de corrente por material (cobre/alumínio), isolamento (PVC/EPR/XLPE), método de instalação e seção (1,5 a 300 mm²).
+- [circuit_breakers.json](https://dimenvolt-studio.vercel.app/data/circuit_breakers.json): disjuntores normalizados de 6 A a 250 A, curvas B/C/D e regras de proteção.
+- [grouping_factors.json](https://dimenvolt-studio.vercel.app/data/grouping_factors.json): fatores de agrupamento (1 a 20 circuitos) e de condutores carregados.
+- [temperature_correction.json](https://dimenvolt-studio.vercel.app/data/temperature_correction.json): fatores por temperatura para PVC, EPR e XLPE.
+- [voltage_drop.json](https://dimenvolt-studio.vercel.app/data/voltage_drop.json): resistência e reatância por seção e fórmulas de queda.
+- [minimum_sections.json](https://dimenvolt-studio.vercel.app/data/minimum_sections.json): seções mínimas por tipo de circuito.
+- [neutral_conductor.json](https://dimenvolt-studio.vercel.app/data/neutral_conductor.json): dimensionamento do condutor neutro.
+- [protective_conductor_PE.json](https://dimenvolt-studio.vercel.app/data/protective_conductor_PE.json): dimensionamento do condutor de proteção (PE).
+- [nbr5410_settings.json](https://dimenvolt-studio.vercel.app/data/nbr5410_settings.json): tensões padrão, fator de potência padrão, limites de queda e seções padrão.
+- [materials.json](https://dimenvolt-studio.vercel.app/data/materials.json): catálogo de materiais do levantamento.
+- [motor.json](https://dimenvolt-studio.vercel.app/data/motor.json): motores trifásicos de indução (potência, corrente por tensão, fator de potência, rendimento).
+- [load_database.json](https://dimenvolt-studio.vercel.app/data/load_database.json): cargas típicas de referência.
+
+## Tecnologia
+
+- Frontend 100% estático em HTML, CSS e JavaScript (sem framework nem bundler).
+- Servidor de desenvolvimento local em Express (local_dev/server.js); em produção apenas serverless functions da Vercel em /api/report/*.
+- Geração de PDF com Puppeteer (@sparticuz/chromium na Vercel).
+- Relatórios numerados: RD-REL-01 (calculadora), RD-LEV-01 (levantamento), RD-QUA-01 (quadro) e RT-TEC-01 (documentos técnicos).

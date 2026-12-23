@@ -179,7 +179,7 @@ function buildAnalysis(data) {
     );
   }
 
-  parts.push(`Status de segurança informado: ${data.results.status}.`);
+  parts.push(`Status de segurança informado: ${String(data.results.status).replace(/[.\s]+$/, "")}.`);
 
   if (data.results.reason) {
     parts.push(data.results.reason);
@@ -213,15 +213,23 @@ function validateReportPayload(body) {
     "veryHot",
   ]);
   const groupedCircuits = asNumber(inputs.groupedCircuits, "groupedCircuits", 1, 20);
+  if (!Number.isInteger(groupedCircuits)) {
+    throw new Error("Campo inválido: groupedCircuits");
+  }
   const loadedConductors = asNumber(inputs.loadedConductors, "loadedConductors", 2, 4);
   const maxDrop = asNumber(inputs.maxDrop, "maxDrop", 0.5, 15);
   const powerFactor = asNumber(inputs.powerFactor, "powerFactor", 0.5, 1);
+  const safetyMargin = asEnum(inputs.safetyMargin ?? "recommended", "safetyMargin", [
+    "minimum",
+    "recommended",
+    "high",
+  ]);
 
-  const currentIb = asNumber(results.currentIb, "currentIb", 0.01, 10000);
-  const ampacityIz = asNumber(results.ampacityIz, "ampacityIz", 0.01, 10000);
+  const currentIb = asNumber(results.currentIb, "currentIb", 0, 10000);
+  const ampacityIz = asNumber(results.ampacityIz, "ampacityIz", 0, 10000);
   const breakerA = asNumber(results.breakerA, "breakerA", 1, 1000);
-  const dropV = asNumber(results.dropV, "dropV", 0, 10000);
-  const dropPct = asNumber(results.dropPct, "dropPct", 0, 100);
+  const dropV = asNumber(results.dropV, "dropV", 0, 100000);
+  const dropPct = asNumber(results.dropPct, "dropPct", 0, 10000);
   const cable = asString(results.cable, "cable", 180);
   const factors = asString(results.factors, "factors", 240);
   const status = asString(results.status, "status", 180);
@@ -264,6 +272,7 @@ function validateReportPayload(body) {
       loadedConductors,
       maxDrop,
       powerFactor,
+      safetyMargin,
     },
     results: {
       currentIb,
@@ -378,6 +387,42 @@ function validateLevantamentoPayload(body) {
     const tugPot = tug.reduce((a, p) => a + p.potencia, 0);
     const tuePot = tue.reduce((a, p) => a + p.potencia, 0);
     const iluPot = iluminacao.reduce((a, p) => a + p.potencia, 0);
+
+    const circuitosRaw = u.circuitos == null ? [] : u.circuitos;
+    if (!Array.isArray(circuitosRaw)) {
+      throw new Error(`Campo inválido: units[${i}].circuitos`);
+    }
+    if (circuitosRaw.length > 500) {
+      throw new Error(`Campo fora da faixa: units[${i}].circuitos`);
+    }
+    const circuitos = circuitosRaw.map(function (c, k) {
+      if (!c || typeof c !== "object") {
+        throw new Error(`Campo inválido: units[${i}].circuitos[${k}]`);
+      }
+      const base = {
+        tipo: asEnum(c.tipo, `units[${i}].circuitos[${k}].tipo`, ["iluminacao", "tug", "tue"]),
+        badge: c.badge ? asString(c.badge, `units[${i}].circuitos[${k}].badge`, 40) : "",
+        label: asString(c.label ?? c.tipo, `units[${i}].circuitos[${k}].label`, 80),
+        potencia: asNumber(c.potencia ?? 0, `units[${i}].circuitos[${k}].potencia`, 0, 100000000),
+        distancia: asNumber(c.distancia ?? 0, `units[${i}].circuitos[${k}].distancia`, 0, 10000),
+      };
+      if (c.ponto != null) {
+        base.ponto = asNumber(c.ponto, `units[${i}].circuitos[${k}].ponto`, 1, 100000);
+      }
+      if (c.resultado && typeof c.resultado === "object") {
+        base.resultado = {
+          corrente: asNumber(c.resultado.corrente, `units[${i}].circuitos[${k}].resultado.corrente`, 0, 100000),
+          disjuntor: asNumber(c.resultado.disjuntor, `units[${i}].circuitos[${k}].resultado.disjuntor`, 0, 10000),
+          secao: asNumber(c.resultado.secao, `units[${i}].circuitos[${k}].resultado.secao`, 0.5, 1000),
+          quedaTensao: asNumber(c.resultado.quedaTensao ?? 0, `units[${i}].circuitos[${k}].resultado.quedaTensao`, 0, 100),
+          status: asString(c.resultado.status ?? "Seguro", `units[${i}].circuitos[${k}].resultado.status`, 200),
+          condutores: asNumber(c.resultado.condutores ?? 1, `units[${i}].circuitos[${k}].resultado.condutores`, 1, 50),
+          metragem: asNumber(c.resultado.metragem ?? 0, `units[${i}].circuitos[${k}].resultado.metragem`, 0, 1000000),
+        };
+      }
+      return base;
+    });
+
     return {
       label: asString(u.label, `units[${i}].label`, 80),
       tug,
@@ -389,6 +434,7 @@ function validateLevantamentoPayload(body) {
       comprimento: asNumber(u.comprimento ?? 0, `units[${i}].comprimento`, 0, 10000),
       largura: asNumber(u.largura ?? 0, `units[${i}].largura`, 0, 10000),
       altura: asNumber(u.altura ?? 0, `units[${i}].altura`, 0, 100),
+      circuitos,
     };
   });
 
@@ -417,7 +463,7 @@ function validateLevantamentoPayload(body) {
       key: asEnum(c.key, `circuits[${i}].key`, ["iluminacao", "tug", "tue"]),
       label: asString(c.label ?? c.key, `circuits[${i}].label`, 80),
       badge: asString(c.badge ?? String(c.key).toUpperCase(), `circuits[${i}].badge`, 40),
-      potencia: asNumber(c.potencia ?? 0, `circuits[${i}].potencia`, 0, 1000000),
+      potencia: asNumber(c.potencia ?? 0, `circuits[${i}].potencia`, 0, 100000000),
       distancia: asNumber(c.distancia ?? 0, `circuits[${i}].distancia`, 0, 10000),
     };
     if (c.resultado && typeof c.resultado === "object") {
@@ -433,6 +479,21 @@ function validateLevantamentoPayload(body) {
     }
     return base;
   });
+
+  let disjuntorGeral = null;
+  if (body.disjuntorGeral && typeof body.disjuntorGeral === "object") {
+    const dg = body.disjuntorGeral;
+    disjuntorGeral = {
+      somaIb: asNumber(dg.somaIb ?? 0, "disjuntorGeral.somaIb", 0, 100000),
+      fator: asNumber(dg.fator ?? 0.7, "disjuntorGeral.fator", 0, 1),
+      correnteAjustada: asNumber(dg.correnteAjustada ?? 0, "disjuntorGeral.correnteAjustada", 0, 100000),
+      disjuntorSugerido:
+        dg.disjuntorSugerido == null
+          ? null
+          : asNumber(dg.disjuntorSugerido, "disjuntorGeral.disjuntorSugerido", 0, 10000),
+      excedeSerie: !!dg.excedeSerie,
+    };
+  }
 
   let materials = [];
   const includeMaterials = !!body.includeMaterials;
@@ -467,7 +528,7 @@ function validateLevantamentoPayload(body) {
     });
   }
 
-  return { generatedAt, cliente, obra, units, totals, dimensoesAtivadas, circuits, includeMaterials, materials };
+  return { generatedAt, cliente, obra, units, totals, dimensoesAtivadas, circuits, disjuntorGeral, includeMaterials, materials };
 }
 
 const QUADRO_TIPOS = [
@@ -542,9 +603,13 @@ function validateQuadroPayload(body) {
           circuitos: asNumber(p.circuitos ?? 0, "balance.circuitos", 0, 200),
         }))
     : [];
+  const outOfSystem = Array.isArray(balanceRaw.outOfSystem)
+    ? balanceRaw.outOfSystem.filter((f) => QUADRO_FASES.includes(f) && f !== "N/A")
+    : [];
   const balance = {
     status: asEnum(balanceRaw.status || "unbalanced", "balance.status", ["balanced", "unbalanced"]),
     phases: balancePhases,
+    outOfSystem,
   };
 
   const generatedAt = body.generatedAt
@@ -625,7 +690,7 @@ function buildSharedStyles() {
     .title-block h2 { margin: 0; font-size: 20pt; font-weight: 700; letter-spacing: -0.02em; line-height: 1.1; }
     .title-sub { margin: 8px 0 0; font-size: 9pt; color: #707068; max-width: 62ch; }
 
-    section { margin: 0 0 24px; page-break-inside: avoid; }
+    section { margin: 0 0 24px; }
     .sec-head {
       display: flex;
       align-items: center;
@@ -654,7 +719,8 @@ function buildSharedStyles() {
     }
     .sec-head .rule { flex: 1; height: 1px; background: #e4e2db; }
 
-    table { width: 100%; border-collapse: collapse; font-size: 8.7pt; page-break-inside: avoid; }
+    table { width: 100%; border-collapse: collapse; font-size: 8.7pt; }
+    table.metrics, table.balance { page-break-inside: avoid; }
     thead { display: table-header-group; }
     tr { page-break-inside: avoid; }
     table caption {
@@ -1007,6 +1073,15 @@ function buildReportHtml(data) {
   const docRev = "Rev. A";
   const i = data.inputs;
   const r = data.results;
+  const materialLabel = (MATERIAL_LABELS[i.material] || "Cobre").toLowerCase();
+  const isThreePhase = i.connectionType === "three-phase";
+  const coordOk = r.currentIb <= r.breakerA && r.breakerA <= r.ampacityIz;
+  const marginLabels = {
+    minimum: "Mínima (NBR 5410)",
+    recommended: "Recomendada (próxima seção)",
+    high: "Alta (duas seções acima)",
+  };
+  const safetyMarginLabel = marginLabels[i.safetyMargin] || marginLabels.recommended;
 
   return `<!DOCTYPE html>
 <html lang="pt-BR">
@@ -1094,9 +1169,9 @@ function buildReportHtml(data) {
     <table>
       <thead><tr><th>Parâmetro</th><th>Valor</th></tr></thead>
       <tbody>
-        ${row("Tensão", `${i.voltage} V`)}
-        ${row("Potência", `${i.power} W`)}
-        ${row("Comprimento do cabo", `${i.length} m`)}
+        ${row("Tensão", `${fmtNum(i.voltage, 2)} V`)}
+        ${row("Potência", `${fmtNum(i.power, 2)} W`)}
+        ${row("Comprimento do cabo", `${fmtNum(i.length, 2)} m`)}
         ${row("Tipo de ligação", CONNECTION_LABELS[i.connectionType])}
         ${row("Tipo de circuito", CIRCUIT_LABELS[i.circuitType])}
         ${row("Método de instalação", METHOD_LABELS[i.installMethod])}
@@ -1106,6 +1181,7 @@ function buildReportHtml(data) {
         ${row("Condutores carregados", String(i.loadedConductors))}
         ${row("Limite de queda de tensão", `${fmtNum(i.maxDrop, 1)}%`)}
         ${row("Fator de potência", fmt(i.powerFactor, 2))}
+        ${row("Margem de segurança", safetyMarginLabel)}
       </tbody>
     </table>
     <p class="source">Valores de entrada conforme informado na calculadora DimenVolt. Limites de queda de tensão por tipo de circuito: <b>critério adotado pela plataforma</b> — a NBR 5410:2004 (item 6.2.7) estabelece limites por origem da instalação.</p>
@@ -1119,20 +1195,20 @@ function buildReportHtml(data) {
     </div>
     <p class="calc-head">Corrente de projeto</p>
     <div class="calc">
-      <div class="calc-row"><span class="f">Ib = P / (V · cos φ)</span><span class="n">= ${fmt(i.power)} / (${fmt(i.voltage)} · ${fmt(i.powerFactor, 2)}) = <b>${fmt(r.currentIb, 2)} A</b></span></div>
+      <div class="calc-row"><span class="f">${isThreePhase ? "Ib = P / (√3 · V · cos φ)" : "Ib = P / (V · cos φ)"}</span><span class="n">= ${fmtNum(i.power, 2)} / (${isThreePhase ? "√3 · " : ""}${fmtNum(i.voltage, 2)} · ${fmt(i.powerFactor, 2)}) = <b>${fmt(r.currentIb, 2)} A</b></span></div>
     </div>
-    <p class="calc-head">Capacidade requerida do condutor</p>
+    <p class="calc-head">Capacidade do condutor</p>
     <div class="calc">
-      <div class="calc-row"><span class="f">Iz' = Ib / (Ktemp · Kagr · Kcond)</span><span class="n">= ${fmt(r.currentIb, 2)} / (fatores = ${escapeHtml(r.factors)}) = <b>${fmt(r.ampacityIz, 2)} A</b></span></div>
-      <div class="calc-row"><span class="f">Seção comercial</span><span class="n"><b>${fmtNum(r.sectionMm2, 2)} mm²</b> — capacidade ${fmt(r.ampacityIz, 2)} A (NBR 5410:2004 · Tab. 36, cobre/PVC/${escapeHtml(i.installMethod)}, premissas ao lado)</span></div>
+      <div class="calc-row"><span class="f">Capacidade corrigida do cabo</span><span class="n">Iz = <b>${fmt(r.ampacityIz, 2)} A</b> — após fatores de correção (${escapeHtml(r.factors)})</span></div>
+      <div class="calc-row"><span class="f">Seção comercial</span><span class="n"><b>${fmtNum(r.sectionMm2, 2)} mm²</b> — NBR 5410:2004 · Tab. 36, ${escapeHtml(materialLabel)}/PVC/${escapeHtml(i.installMethod)}, premissas ao lado</span></div>
     </div>
     <p class="calc-head">Coordenação com a proteção</p>
     <div class="calc">
-      <div class="calc-row"><span class="f">Ib ≤ In ≤ Iz</span><span class="n"><b>${fmt(r.currentIb, 2)} ≤ ${fmt(r.breakerA)} ≤ ${fmt(r.ampacityIz, 2)} A</b> — disjuntor ${fmt(r.breakerA)} A, curva C</span></div>
+      <div class="calc-row"><span class="f">Ib ≤ In ≤ Iz</span><span class="n"><b>${fmt(r.currentIb, 2)} ${coordOk ? "≤" : ">"} ${fmt(r.breakerA)} ${r.breakerA <= r.ampacityIz ? "≤" : ">"} ${fmt(r.ampacityIz, 2)} A</b> — disjuntor ${fmt(r.breakerA)} A, curva C${coordOk ? "" : " · coordenação não atendida"}</span></div>
     </div>
     <p class="calc-head">Queda de tensão</p>
     <div class="calc">
-      <div class="calc-row"><span class="f">ΔV% = (ΔV / Vnom) · 100</span><span class="n">${fmt(r.dropV, 2)} V / ${fmt(i.voltage)} V · 100 = <b>${fmt(r.dropPct, 2)}%</b> ≤ limite ${fmtNum(i.maxDrop, 1)}%</span></div>
+      <div class="calc-row"><span class="f">ΔV% = (ΔV / Vnom) · 100</span><span class="n">${fmt(r.dropV, 2)} V / ${fmtNum(i.voltage, 2)} V · 100 = <b>${fmt(r.dropPct, 2)}%</b> ${r.dropPct <= i.maxDrop ? "≤" : ">"} limite ${fmtNum(i.maxDrop, 1)}%</span></div>
     </div>
     <div class="callout callout-criterio">
       <span class="callout-tag">Critério adotado · limite de queda</span>
@@ -1249,9 +1325,26 @@ function buildLevantamentoHtml(data) {
     return c ? Number(c.potencia || 0) : 0;
   };
   const potenciaCircuitos = circPot("iluminacao") + circPot("tug") + circPot("tue");
-  const dimensioned = circuits.filter(function (c) {
-    return c.resultado;
+  const unitDimensioned = [];
+  units.forEach(function (u) {
+    (u.circuitos || []).forEach(function (c) {
+      if (!c.resultado && !(Number(c.potencia) > 0)) return;
+      unitDimensioned.push({
+        badge:
+          c.badge ||
+          (c.tipo === "iluminacao" ? "ILUMINAÇÃO" : String(c.tipo || "").toUpperCase()),
+        label: u.label + " · " + c.label + (c.ponto != null ? " " + c.ponto : ""),
+        potencia: c.potencia,
+        distancia: c.distancia,
+        resultado: c.resultado || null,
+      });
+    });
   });
+  const dimensioned = circuits
+    .filter(function (c) {
+      return c.resultado;
+    })
+    .concat(unitDimensioned);
   const showDims = !!data.dimensoesAtivadas && units.length > 0;
   const showMaterials = data.includeMaterials && data.materials.length > 0;
 
@@ -1322,7 +1415,7 @@ function buildLevantamentoHtml(data) {
       });
       if (Number(u.interruptores || 0) > 0) {
         rows +=
-          `<tr><td>${name}</td><td>Interruptores</td><td>${fmt(u.interruptores)} ponto(s)</td>` +
+          `<tr><td>${name}</td><td>Interruptores</td><td>${fmt(u.interruptores)} ${Number(u.interruptores) === 1 ? "ponto" : "pontos"}</td>` +
           `<td class="num">—</td></tr>`;
       }
       return rows;
@@ -1348,6 +1441,17 @@ function buildLevantamentoHtml(data) {
     ? dimensioned
         .map(function (c) {
           const r = c.resultado;
+          if (!r) {
+            return (
+              `<div class="circ-block">` +
+              `<div class="circ-block-head"><h4>CIRCUITO — ${escapeHtml(c.badge)}</h4><span>${escapeHtml(c.label)}</span></div>` +
+              `<table class="metrics"><tbody>` +
+              row("Potência", fmtPower(c.potencia)) +
+              row("Distância informada", fmt(c.distancia, 1) + " m") +
+              row("Status", "Não dimensionado") +
+              `</tbody></table></div>`
+            );
+          }
           const cond = fmt(r.condutores, 0);
           const distText = fmt(c.distancia, 1);
           return (
@@ -1367,6 +1471,22 @@ function buildLevantamentoHtml(data) {
         })
         .join("")
     : `<p class="note">Nenhum circuito foi dimensionado neste levantamento.</p>`;
+
+  const generalBreakerHtml = data.disjuntorGeral
+    ? `<div class="circ-block">` +
+      `<div class="circ-block-head"><h4>DISJUNTOR GERAL</h4><span>Fator de diversidade 0,7</span></div>` +
+      `<table class="metrics"><tbody>` +
+      row("Soma Ib dos circuitos", fmt(data.disjuntorGeral.somaIb, 2) + " A") +
+      row("Fator de diversidade", fmt(data.disjuntorGeral.fator, 2)) +
+      row("Corrente ajustada", fmt(data.disjuntorGeral.correnteAjustada, 2) + " A") +
+      row(
+        "Disjuntor geral sugerido",
+        data.disjuntorGeral.disjuntorSugerido == null
+          ? "acima da série comercial"
+          : fmt(data.disjuntorGeral.disjuntorSugerido, 0) + " A"
+      ) +
+      `</tbody></table></div>`
+    : "";
 
   const obsText =
     "Este documento consolida o levantamento elétrico informado pelo usuário na plataforma DimenVolt · Studio. " +
@@ -1510,6 +1630,7 @@ function buildLevantamentoHtml(data) {
       <span class="rule"></span>
     </div>
     ${circuitsHtml}
+    ${generalBreakerHtml}
   </section>
 
   ${
@@ -1609,10 +1730,19 @@ function buildQuadroHtml(data) {
     balance.status === "balanced"
       ? '<span class="bal-ok">Balanceado</span>'
       : '<span class="bal-warn">Desbalanceado</span>';
+  const foraDoSistema = Array.isArray(balance.outOfSystem) ? balance.outOfSystem : [];
+  const foraTexto = foraDoSistema.length
+    ? (foraDoSistema.length === 1
+        ? "Há fase fora do sistema selecionado: "
+        : "Há fases fora do sistema selecionado: ") +
+      foraDoSistema.join(", ") +
+      ". "
+    : "";
   const balanceNote =
     balance.status === "balanced"
       ? "As potências alocadas entre as fases do quadro estão equilibradas, respeitando a proporção de até 1,5:1 entre a fase mais carregada e a menos carregada."
-      : "A distribuição das potências entre as fases indica desbalanceamento. Recomenda-se redistribuir circuitos entre as fases para reduzir a corrente no condutor neutro e melhorar a eficiência da instalação.";
+      : foraTexto +
+        "A distribuição das potências entre as fases indica desbalanceamento. Recomenda-se redistribuir circuitos entre as fases para reduzir a corrente no condutor neutro e melhorar a eficiência da instalação.";
 
   const obsText =
     "Este documento consolida os circuitos e cargas do quadro de distribuição informados pelo usuário na " +
